@@ -1,4 +1,5 @@
 """Session-only context for Mac Live. Hints never dispatch or resume a tool."""
+import annotations
 import json
 import re
 
@@ -6,7 +7,7 @@ from intent import boundary, plain
 from task_memory import PLAN_INPUT, clean
 
 
-READ_ONLY = {'observe','magnify','inspect_controls','session_log','log_view','chat_check',
+READ_ONLY = {*annotations.KINDS,'observe','magnify','inspect_controls','session_log','log_view','chat_check',
              'recording_status','file_info','file_find','file_list','file_wait_download'}
 
 SHARED = (

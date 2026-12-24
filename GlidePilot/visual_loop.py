@@ -10,7 +10,9 @@ from desktop import contains, window_box, spans
 from display_map import DesktopMap, pointer
 
 POINTERS = ('click','middle_click','double_click','right_click','scroll','point')
-passive_panel = None  # Only the noninteractive Mac demo surface, never the controls.
+# Exempt only these specific click-through surfaces owned by this process.
+passive_panel = None
+annotation_panels = frozenset()
 MAX_MESSAGE = 60000  # serialize the entire data channel event before enforcing this limit
 
 
@@ -50,7 +52,8 @@ def stack(d):
     return tuple((int(w['kCGWindowOwnerPID']),int(w['kCGWindowNumber']),
                   int(w['kCGWindowLayer']),window_box(w))
                  for w in d.windows() if w.get('kCGWindowAlpha',1)>0
-                 and not (w['kCGWindowNumber']==passive_panel and w['kCGWindowOwnerPID']==d.own_pid))
+                 and not (w['kCGWindowOwnerPID']==d.own_pid and
+                          (w['kCGWindowNumber']==passive_panel or w['kCGWindowNumber'] in annotation_panels)))
 
 
 def hit(rows, pos, display, d):

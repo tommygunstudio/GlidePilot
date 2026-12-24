@@ -201,6 +201,7 @@ class StreamPanel:
             self.session_menu.add_checkbutton(label=quick_decisions.MENU,variable=self.quick,command=self.apply_quick)
             self.session_menu.add_command(label=codex_test.MENU,command=self.test_codex)
             self.session_menu.add_command(label='Show Controls',command=lambda:self.restore_controls('menu'))
+            self.session_menu.add_command(label='Clear annotations',command=self.p.overlay.clear)
             self.demo_on=tk.BooleanVar(value=False)
             self.demo_corner=tk.StringVar(value=demo_panel.CORNERS[0])
             self.session_menu.add_checkbutton(label=demo_panel.MENU,variable=self.demo_on,command=self.apply_demo)
@@ -1234,6 +1235,7 @@ class StreamPanel:
                 self.notice_text('Local log unavailable. Check disk space.',True)
         while not self.events.empty():
             k,v=self.events.get()
+            if k=='annotation':self.p.overlay.apply(v)
             if k=='typing_result':
                 token,message=v
                 if token is self.typing_cancel:

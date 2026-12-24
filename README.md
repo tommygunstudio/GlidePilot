@@ -2,7 +2,7 @@
 
 | Platform | Source in this checkout | Download |
 | --- | --- | --- |
-| Apple Silicon, macOS 14+ | [0.11.3 build 75](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
+| Apple Silicon, macOS 14+ | [0.11.3 build 76](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
 
 The Mac download includes Demo mode, recording, project and task memory, and conversation search.
 
@@ -17,6 +17,10 @@ Imagine you have a note on your laptop and a folder on a second display. You say
 We want to hear from people who rely on voice or alternative input every day. Tell us one task you want to do, what got in the way and how you would know it worked. A short description in your own words is enough. No code or recordings required.
 
 Good places to start include keyboard and VoiceOver access to **End & mute**, handling natural pauses without losing a task, and checking that an edit took effect across different display sizes. See [contribution ideas and test instructions](CONTRIBUTING.md).
+
+## What’s new in Mac build 76
+
+[Show me where](GlidePilot/README.md#show-me-where-mac-build-76) lets Live and approved MCP clients mark a visible location with a circle, arrow or short label. The marks stay in place until you ask to clear them or choose **Session → Clear annotations**. Build 76 is a local source update. The published download below is still build 75.
 
 ## What’s new in Mac build 75
 
@@ -90,7 +94,7 @@ Build 75 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Pyt
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 75` before following the build 75 guide.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 76` for the local overlay build.
 
 ```sh
 python3.12 -c 'import tkinter'

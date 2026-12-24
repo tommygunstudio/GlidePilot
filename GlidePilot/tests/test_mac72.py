@@ -44,7 +44,8 @@ class Protocol(unittest.TestCase):
             self.assertEqual(len(self.replies),2)
             self.assertEqual(self.send('ping')['result'],{})
             tools = self.send('tools/list')['result']['tools']
-            self.assertEqual(len(tools),18)
+            self.assertEqual(len(tools),20)
+            self.assertTrue({'desktop_annotate','desktop_clear_annotations'} <= {t['name'] for t in tools})
             self.assertIn('desktop_visual_type', {tool['name'] for tool in tools})
             self.assertTrue(all(not t['inputSchema']['additionalProperties'] for t in tools))
 

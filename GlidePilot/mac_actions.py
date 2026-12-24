@@ -3,6 +3,7 @@ from __future__ import annotations
 import json,os,re,time
 import accessible_controls as semantic
 import navigation
+import annotations
 import host
 from task_memory import PLAN_INPUT
 import chat_route
@@ -22,7 +23,7 @@ from display_map import DesktopMap,stable,allows,bounds_for,pointer
 
 TASK_ENDS=('finish_task','task_blocked','stop_task','end_sharing')
 KINDS=(*TASK_ENDS,'navigate','scroll_run','magnify','open_url',*OPS,*semantic.KINDS,'raise_window','move_window','observe','reveal_app','open_app','click','double_click','right_click','scroll','point','type','key')
-if not host.WINDOWS: KINDS+=('visual_type','middle_click','session_log','goal_check','recall_history','project_lookup','project_note',*chat_route.KINDS,*RECORDING)
+if not host.WINDOWS: KINDS+=('visual_type','middle_click','session_log','goal_check','recall_history','project_lookup','project_note',*chat_route.KINDS,*RECORDING,*annotations.KINDS)
 LIVE_TEXT_LIMIT=1400 if host.WINDOWS else 4096
 PROPS={
     'kind':{'type':'string','enum':[k for k in KINDS if k not in ('zoom_window','raise_window')]},
@@ -33,7 +34,12 @@ PROPS={
     'delta':{'type':'integer','description':'Scroll or scroll_run lines per step from -6 down to +6 up. Otherwise 0.'},
 }
 if not host.WINDOWS:
-    PROPS['text']['description']+=(' Use record_window alone on an active @window to request local video-only capture. '
+    PROPS['text']['description']+=(
+        ' Use show_circle, show_arrow or show_label alone for passive guidance at Screen or Detail x,y. '
+        'Use a short label (up to 48 characters, optional for circle or arrow). No secrets. '
+        'The receipt verifies the marker, which is excluded from your view. Leave it visible. '
+        'Only on an explicit user request, use clear_annotations alone with Frontmost, empty text and zeros. '
+        'Use record_window alone on an active @window to request local video-only capture. '
         'Use record_display alone with app "Display N" for one entire display. N must be its actual display ID. '
         'Use recording_status or stop_recording alone with Frontmost. All recording calls take empty text and zero numbers. '
         ' Chat uses @window, zeros. Pair chat_check + chat_draft, optionally prefixed by focus_window on that ref. Without focus, chat_check may specify Screen x,y inside the visibly focused composer. '
@@ -74,6 +80,9 @@ def validate(a):
     for k in ('x','y','delta'):
         if type(a[k])!=int: raise ValueError
     k=a['kind']
+    if k in annotations.KINDS:
+        annotations.validate(a)
+        return parse_action(json.dumps(dict(kind='observe',reason=a['reason'],risk=a['risk'])))
     if k in RECORDING:
         if a['text'] or a['delta'] or a['x'] or a['y']:raise ValueError
         if k=='record_window':
@@ -278,7 +287,7 @@ class Controls:
         def valid():
             return (s.actions and not s.closed and not cancel.is_set() and not s.stop.is_set()
                     and time.monotonic()<deadline and (not isinstance(s.did,DesktopMap)
-                    or stable(s.did,d.displays())) and guard())
+                    or args.get('kind')==annotations.CLEAR or stable(s.did,d.displays())) and guard())
         if isinstance(args,dict) and args.get('kind')=='log_view':
             return self.run_step(args['log'],cancel,deadline,guard)
         if isinstance(args,dict) and args.get('kind')=='chat_prepare':
@@ -326,6 +335,8 @@ class Controls:
         app=args['app']
         if not s.actions: return 'No action authorized.'
         if not valid(): return 'Cancelled.'
+        if args['kind'] in annotations.KINDS:
+            return annotations.run(s,args,valid,same_patch)
         if args['kind'] in RECORDING:
             if not s.recording or not s.visual:return 'Stopped. Recording is available only in Live Mac control.'
             return s.recording.run(args,valid)

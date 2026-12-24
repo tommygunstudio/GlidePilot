@@ -307,8 +307,13 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False):
               "Only perform the requested action. Finish with evidence or report a blocker if unable to progress. "
               "Respect cancellations and use end_sharing only for an explicit disconnect. Zero unused numbers and leave unused text empty.")
     if not host.WINDOWS:
-        live+=goal_context.SHARED+goal_context.VOICE
-        operator+=goal_context.SHARED+goal_context.OPERATOR
+        guidance=(' For “show me where” or highlighting, delegate passive guidance only. Never click, '
+                  'move the pointer, focus, type or change an app for these requests. '
+                  'Markers persist. Delegate clear_annotations only when the user explicitly asks to clear them. ')
+        live+=goal_context.SHARED+goal_context.VOICE+guidance
+        operator+=goal_context.SHARED+goal_context.OPERATOR+(
+            ' For “show me where” use observe/magnify then show_circle, show_arrow or show_label only. '
+            'Never send input. Clear only on explicit request. ')
         operator+=(
             ' For explicit recording requests observe first. Use record_window alone on verified front @window '
             'or record_display alone only for an explicit entire screen ("Display N" with exact layout ID). '

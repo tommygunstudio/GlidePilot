@@ -22,6 +22,7 @@ class AgentPanel:
         session = tk.Menu(self.menu, tearoff=False)
         self.menu.add_cascade(label='Session', menu=session)
         session.add_command(label='Stop MCP Server', command=self.stop, accelerator='Escape')
+        session.add_command(label='Clear annotations', command=panel.p.overlay.clear)
         session.add_command(label='Show Controls', command=lambda:panel.restore_controls('menu'))
         label(p, 'MCP Server', 20, LIGHT, True).place(x=PAD, y=24)
         label(p, 'Mic muted  ·  Live off', 12, MINT).place(x=216, y=32)
@@ -139,6 +140,8 @@ class AgentPanel:
             self.client.configure(text='Auto-approved · '+b.label)
         while not self.messages.empty():
             key, value = self.messages.get()
+            if key == 'annotation':
+                self.panel.p.overlay.apply(value)
             if key == 'recording':
                 self.clip = value
             if key == 'local_review' and not value.done.is_set():

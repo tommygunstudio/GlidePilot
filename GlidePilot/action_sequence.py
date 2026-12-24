@@ -6,6 +6,7 @@ an earlier step changes the foreground window.
 """
 import time
 import host
+import annotations
 import visual_loop as visual
 from chat_route import KINDS as CHAT_KINDS
 from display_map import pointer
@@ -57,6 +58,8 @@ def parse(raw):
         validate(step)
     if len(steps) == 1:
         return steps[0]
+    if any(step['kind'] in annotations.KINDS for step in steps):
+        raise ValueError  # Guidance must never share a plan with input.
     # A paired overview and detail can share the post-action capture.
     # Strip the redundant look only after validating the complete array.
     overview = not host.WINDOWS and [s['kind'] for s in steps[-2:]] == ['observe','magnify']

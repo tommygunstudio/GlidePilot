@@ -2,6 +2,7 @@
 from __future__ import annotations
 import io, json, os, platform, queue, threading, time, tkinter as tk
 import navigation
+from annotations import Overlay
 import host
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
@@ -54,6 +55,7 @@ class Pilot:
         self.check_note=tk.StringVar()
         self.short_note=tk.StringVar()
         self.route_summary=tk.StringVar()
+        self.overlay=Overlay()
         self._build()
         self.approval_label.trace_add("write", self.review_text)
         self.review_text()
@@ -86,6 +88,12 @@ class Pilot:
         button(toolbar,"Permissions",self.permissions).pack(side="left",padx=4)
         button(toolbar,"Compact view",self.toggle_compact).pack(side="left",padx=4)
         tk.Checkbutton(toolbar,text="Float",variable=self.top,command=self.float_changed,bg=BG,fg=FG,selectcolor=FIELD,activebackground=BG).pack(side="left",padx=6)
+        if not host.WINDOWS:
+            menu=tk.Menu(self.root,tearoff=False)
+            session=tk.Menu(menu,tearoff=False)
+            menu.add_cascade(label='Session',menu=session)
+            session.add_command(label='Clear annotations',command=self.overlay.clear)
+            self.root.configure(menu=menu)
         self.speech=VoicePanel(self)
         body=tk.Frame(self.root,bg=BG,padx=18,pady=12);body.pack(fill="both",expand=True);self.body=body
         body.grid_columnconfigure(0,weight=5,minsize=410);body.grid_columnconfigure(1,weight=3,minsize=390)
@@ -668,6 +676,7 @@ class Pilot:
             self.add_log("Audit exported (no screenshots).")
     def close(self):
         if self.stream: self.stream.close()
+        self.overlay.clear()
         self.speech.close()
         self.check_stop.set()
         self.stop.set()

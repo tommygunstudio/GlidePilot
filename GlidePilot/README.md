@@ -1,4 +1,4 @@
-# GlidePilot 0.11.3 build 75 for macOS
+# GlidePilot 0.11.3 build 76 for macOS
 
 > [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -40,6 +40,28 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 - `record_display` and `record_window` require separate local confirmation. Video is saved in `~/Movies/GlidePilot`. Use `recording_status` and `stop_recording` to check or finish it. Disconnecting ends the recording.
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
+
+## Show me where (Mac build 76)
+
+In a Live session with control enabled, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. It checks the visible app window and nearby pixels before drawing. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
+
+Marks stay at **fixed screen positions until you explicitly clear them**. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Marks survive the end of sharing and MCP disconnects while GlidePilot is running. They are kept in memory and excluded from GlidePilot’s observation images. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
+
+Say “Clear the annotations” in Live or choose **Session → Clear annotations** in GlidePilot, including when disconnected. This removes all marks. Escape retains its existing session controls.
+
+- Live uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
+- An approved MCP client can call `desktop_observe` then `desktop_annotate` with, for example, `{"view":1,"x":250,"y":500,"style":"arrow","label":"Search"}`. Substitute the actual view ID and target. Coordinates run from 0 to 1000 relative to the returned image. The view must be under 12 seconds old and is consumed by the request. This age check applies only before placing a mark. Styles are `circle`, `arrow` and `label`. Use up to 48 printable characters on one line. Text is optional for circles and arrows. Call `desktop_clear_annotations` with `{}` only when asked.
+
+### Check the overlay
+
+From this directory, run `python -m unittest discover -s tests -p test_annotations.py` for simulated displays and assistant calls. In a Mac graphical login, run `PYTHONPATH=. python tests/annotation_smoke.py` to render each style offscreen and verify panel flags. Neither check starts GlidePilot.
+
+For manual verification, use an isolated test login with the modified source and a disposable, read-only sample window.
+
+1. Ask for each style over visible controls. Confirm the pointer, front window, keyboard focus and document remain unchanged. Move the pointer through the ink over a control with a hover effect and check that the effect still works.
+2. Try a magnified view and a control near each screen edge. Repeat on displays with different scales and with a secondary screen left of or above the primary. Check that the circle center or arrow tip lands on the requested control.
+3. Wait at least 30 seconds, move the sample window, change apps, ask for another mark and end the session. All existing marks should stay put. Choose **Session → Clear annotations** and check that they all disappear.
+4. In a fresh test session, repeat using the spoken clear request or the MCP clear tool. Confirm a consumed view ID cannot place a new mark or remove an existing one.
 
 ## Mac action efficiency
 
@@ -349,7 +371,7 @@ When you start a task, the selected provider receives the target app name, reque
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 75` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 76` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 

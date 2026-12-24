@@ -166,6 +166,10 @@ class Desktop:
         if name in ('recording_status','stop_recording'):
             state = s.recording.finish() if name == 'stop_recording' else s.recording.status
             return result(state, state.startswith('Stopped.'))
+        if name == 'desktop_clear_annotations':
+            # Explicit dismissal needs no screen data, even after a monitor disconnects.
+            receipt = s.controls.run(step('clear_annotations'), s.cancel, deadline)
+            return result(receipt, outcome_for(receipt)[0] != 'verified')
         if not all(s.driver.permissions()) or not stable(s.did, s.driver.displays()):
             self.view_id = None
             return result('Check permissions and display layout, then reconnect.', True)
@@ -183,7 +187,10 @@ class Desktop:
         # One action or validated sequence per image. Never reuse uncertain input.
         self.view_id = None
         scroll_only = False
-        if name == 'desktop_visual_type':
+        if name == 'desktop_annotate':
+            plan = step('show_'+a['style'], 'Detail' if s.view.crop else 'Screen',
+                        a.get('label',''), a['x'], a['y'])
+        elif name == 'desktop_visual_type':
             plan = step('visual_type', 'Detail' if s.view.crop else 'Screen', a['text'], a['x'], a['y'])
         elif name in ('desktop_click','desktop_scroll','desktop_sequence'):
             point_app = 'Detail' if s.view.crop else 'Screen'
