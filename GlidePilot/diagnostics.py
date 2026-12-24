@@ -28,7 +28,7 @@ tool.received tool.returned tool.unsupported transcript.start ui.exception'''.sp
 TAGS=set('''mac_files file_find file_list file_info file_reveal file_open file_copy file_move file_rename file_create_folder file_trash stale missing denied conflict bad_ref bad_path not_folder not_app invalid_target trash_failed io_error open_failed mac_drag drag move_window wrong_window open_url end_sharing finish_task ack mute stop status search_field inspect_controls activate_control site focus_window close_window minimize_window zoom_window terminal window_ref verified ambiguous_window dialog unsupported_control unverified raise_window single shortcut global observed replan reveal_app observe app_mismatch dock frontmost menubar already_done spoken_math model_math unsupported_math missing_type_intent
 text_mismatch protected_app shortcut_mismatch return_mismatch outside_request in_progress app stream probe starting running finished stopped failed cancelled incomplete
 connecting connected new checking disconnected closed completed unknown error ready
-desktop mac_control youtube search play textedit note safari open_app click double_click
+desktop mac_control mac_guidance youtube search play textedit note safari open_app click double_click
 right_click scroll point type key other calculator finder microphone display audio video
 approved declined expired interrupted backend api session response input output
 session_expired request_expired speech_changed no_speech turn_expired stop_requested

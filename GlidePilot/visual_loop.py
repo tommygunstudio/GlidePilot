@@ -57,7 +57,7 @@ def stack(d):
                           (w['kCGWindowNumber']==passive_panel or w['kCGWindowNumber'] in annotation_panels)))
 
 
-def hit(rows, pos, display, d):
+def hit(rows, pos, display, d, *, passive=False):
     dock = False
     for pid,wid,layer,box in rows:
         if not contains(box,pos):
@@ -70,13 +70,18 @@ def hit(rows, pos, display, d):
                      kCGWindowBounds=dict(zip(('X','Y','Width','Height'),box))),display):
             dock=True
             continue
-        if dock and not d._hit_target(pid,pos):
+        # Only passive ink may rely on visible pixels under a transparent Dock layer.
+        if dock and not passive and not d._hit_target(pid,pos):
             return None
         return pid,wid,layer,box
     return None
 
 
-def focus(d):
+def focus(d, *, passive=False):
+    if passive:
+        # No AX queries for view-only guidance, even when the app has a grant.
+        app=d.workspace.frontmostApplication()
+        return (int(app.processIdentifier()),None) if app else None
     pid,_=d.foreground()
     if not pid or pid==d.own_pid:
         return None
@@ -187,7 +192,7 @@ def window_crop(scope,keyboard):
     return x,y,w,h
 
 
-def snapshot(source, args, generation, previous=None, *, focus_window=False, show_cursor=True):
+def snapshot(source, args, generation, previous=None, *, focus_window=False, show_cursor=True, passive=False):
     """Capture after input. A later video frame cannot replace the basis of a click."""
     from display_capture import DesktopCapture
     d=source.driver
@@ -201,14 +206,14 @@ def snapshot(source, args, generation, previous=None, *, focus_window=False, sho
             return source.screen.get_detail(crop)
         return source.screen.get(),None
     rows=stack(d)
-    keyboard=focus(d)
+    keyboard=focus(d,passive=passive)
     if focus_window:
         crop=window_crop(source.did,keyboard)
     image,detail=capture()
     after=stack(d)
-    if rows!=after or keyboard!=focus(d):
+    if rows!=after or keyboard!=focus(d,passive=passive):
         rows=after
-        keyboard=focus(d)
+        keyboard=focus(d,passive=passive)
         if focus_window:crop=None
         image,detail=capture()
     return View(generation,image,rows,keyboard,crop,detail,

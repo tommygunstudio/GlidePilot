@@ -1,6 +1,7 @@
 """Synthetic Mac windows, real tool dispatch, no desktop input or screen access."""
 import asyncio
 import base64
+import json
 from io import BytesIO
 from pathlib import Path
 from dataclasses import replace
@@ -121,6 +122,111 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.d.ax.AXUIElementSetAttributeValue.assert_not_called()
         self.d.q.CGEventCreateMouseEvent.assert_not_called()
         self.d.q.CGEventPost.assert_not_called()
+
+    def view_only(self):
+        from live_desktop import DesktopSource
+        from live_api import Call
+        s = DesktopSource(self.d,self.s.did,None,False,self.s.report,threading.Event())
+        self.addCleanup(s.close)
+        self.d.workspace.frontmostApplication.return_value.processIdentifier.return_value=100
+        self.d.input_allowed.side_effect=AssertionError('No control check in view only')
+        self.d.ax.reset_mock()
+        with patch('live_desktop.DesktopCapture',return_value=self.s.screen):
+            s.prepare_desktop()
+        s.controls.run = Mock(side_effect=AssertionError('Reached desktop dispatcher'))
+        c = Call(s,s.stop,Mock())
+        c.channel=Mock(readyState='open')
+        c.deadline=time.monotonic()+60
+        c.ready=True
+        s.input_activity(time.monotonic())
+        c.message(json.dumps(dict(type='session.delegation.created',delegation=dict(id='guide'))))
+        self.assertTrue(s.visual and s.guidance and not s.actions)
+        self.addCleanup(s.controls.run.assert_not_called)
+        self.addCleanup(self.d.input_allowed.assert_not_called)
+        self.addCleanup(self.assertEqual,self.d.ax.mock_calls,[])
+        self.guide,self.call=s,c
+        return s
+
+    async def guide_call(self,kind,app='Frontmost',x=0,y=0,text='',*,tool='mac_guidance',**extra):
+        c=self.call
+        before=c.channel.send.call_count
+        args=dict(kind=kind,app=app,x=x,y=y,text=text,**extra)
+        item=dict(type='function_call',name=tool,call_id='g'+str(len(self.guide.calls)),arguments=json.dumps(args))
+        c.message(json.dumps(dict(type='response.event',delegation_id='guide',
+                                  event=dict(type='response.output_item.done',item=item))))
+        await asyncio.gather(*list(c.work))
+        self.assertIsNone(c.error)
+        if before==c.channel.send.call_count:return None
+        output=json.loads(c.channel.send.call_args_list[-2].args[0])['item']['output']
+        if isinstance(output,str):return json.loads(output)
+        self.assertEqual(output[1]['type'],'input_image')
+        return json.loads(output[0]['text'])
+
+    def test_training_delegation_and_speech_are_independent_of_control(self):
+        import action_models
+        s=self.view_only()
+        s.action_model=action_models.ASTRA
+        s.speaker.enable(True)
+        config=s.session()
+        self.assertIsNotNone(s.speaker.request)
+        self.assertIn('View only',config['instructions'])
+        self.assertNotIn('triggers',config)
+        self.assertFalse(s.auto_route)
+        worker=config['delegation']['responses']
+        self.assertEqual(worker['model'],action_models.TERRA)
+        self.assertIn(s.did.describe(),worker['instructions'])
+        self.assertFalse(worker['parallel_tool_calls'])
+        tool,=worker['tools']
+        self.assertEqual(tool['name'],'mac_guidance')
+        self.assertEqual(set(tool['parameters']['properties']['kind']['enum']),
+                         {'observe','magnify',*guides.KINDS})
+        self.assertNotIn('mac_control',str(config))
+        self.assertNotIn('goal_check',str(config))
+        s.speaker.enable(False)
+        self.assertEqual(config,s.session())
+        self.assertIsNone(s.speaker.request)
+
+    async def test_live_trainer_without_accessibility(self):
+        s=self.view_only()
+        self.assertEqual((await self.guide_call('observe'))['status'],'observed')
+        for kind,label in [('show_circle',''),('show_label','Search'),('show_drawing','M0,0 L100,100')]:
+            result=await self.guide_call(kind,'Screen',250,500,label)
+            self.assertEqual(result['status'],'verified',result)
+            self.assertIn('Mint ink',result['image'])
+        self.assertEqual(s.picture().getpixel((500,400)),(0,255,128))
+        s.input_activity(time.monotonic(),new_turn=True)
+        s.delegated()
+        await self.guide_call('magnify',x=750,y=500)
+        result=await self.guide_call('show_arrow','Detail',500,500)
+        self.assertEqual(result['status'],'verified',result)
+        self.assertEqual([m.pos for m,_ in self.created],[(-500,400)]*3+[(500,400)])
+        self.assertEqual(len(self.overlay.panels),4)
+        self.assertEqual((await self.guide_call('clear_annotations'))['status'],'verified')
+        self.assertFalse(self.overlay.panels)
+
+    async def test_training_rejects_other_tools_and_malformed_calls(self):
+        s=self.view_only()
+        for name in ('mac_control','mac_files','mac_drag','mac_keyboard'):
+            self.assertIsNone(await self.guide_call('end_sharing',tool=name))
+        for kind in ('click','point','key','type','open_app','inspect_controls','scroll','record_display',
+                     'navigate','project_note','file_open','end_sharing','focus_window','sequence'):
+            self.assertEqual((await self.guide_call(kind))['status'],'blocked')
+        for extra in (dict(actions=[sequence.click()]),dict(x=True),dict(text='invalid'),dict(delta=0)):
+            self.assertEqual((await self.guide_call('clear_annotations',**extra))['status'],'blocked')
+        self.assertFalse(s.stop.is_set())
+        self.assertFalse(self.created)
+        self.s.screen.get.assert_not_called()
+
+    async def test_training_rejects_stale_target_and_cancelled_requests(self):
+        s=self.view_only()
+        await self.guide_call('observe')
+        self.f.v.image.paste('black',(0,0,*self.f.v.image.size))
+        result=await self.guide_call('show_arrow','Screen',250,500)
+        self.assertEqual(result['status'],'blocked')
+        self.assertIn('changed',result['result'])
+        s.stop.set()
+        self.assertIsNone(await self.guide_call('show_circle','Screen',250,500))
+        self.assertFalse(self.created)
 
     async def test_live_marks_persist_across_target_changes_speech_and_session_end(self):
         await self.f.v.step('observe')

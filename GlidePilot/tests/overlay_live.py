@@ -21,7 +21,9 @@ import numpy as np
 from PIL import Image
 
 from annotation_panel import GPGuidePanel
-from annotations import Overlay, Mark, Request, location
+from annotations import Overlay, run as annotate
+from mac_actions import same_patch
+import view_guidance
 from core import Action, action_position
 from desktop import MacDesktop
 from display_capture import DesktopCapture, region
@@ -133,8 +135,9 @@ def tip(image):
 def run(folder,driver,scope,ids,overlay):
     def report(key,value):
         if key=='annotation':overlay.apply(value)
-    s = DesktopSource(driver,scope,None,True,report,threading.Event())
+    s = DesktopSource(driver,scope,None,False,report,threading.Event())
     s.prepare_desktop()
+    assert s.guidance and s.visual and not s.actions
     call = SimpleNamespace(source=s,stop=s.stop,count=Counter(),log=print,fail=print)
     def video():
         return asyncio.run(Track(call,'video').recv()).to_image()
@@ -143,19 +146,12 @@ def run(folder,driver,scope,ids,overlay):
         x,y,w,h = display[2]
         u,v = scope.normalized((x+w/2,y+h/2,0,0))[:2]
         pos = action_position(Action('point','','',x=u,y=v),scope.bounds)
-        step = dict(kind=kind,app='Screen',text=text,x=u,y=v,delta=0)
-        s.view = visual.snapshot(s,dict(kind='observe'),s.generation)
+        step = view_guidance.parse(dict(kind=kind,app='Screen',text=text,x=u,y=v))
+        s.view = visual.snapshot(s,dict(kind='observe'),s.generation,passive=True)
         from desktop import contains
         assert any(row[1] in ids and contains(row[3],pos) for row in s.view.rows)
-        # Exercise rendering at known fixture coordinates independently of AX.
-        # The runner has screen permission only. Never send input or change AX.
-        from mac_actions import validate
-        validate(step)
-        screen,point,_ = location(scope,driver.displays(),s.view,step)
-        assert screen == display and point == pos
-        request = Request(Mark(screen,point,kind,text),lambda:True,time.monotonic())
-        overlay.apply(request)
-        receipt = request.receipt.result()
+        # Run the actual view-only window, pixel and display checks without AX.
+        receipt = annotate(s,step,lambda:True,same_patch,passive=True)
         assert receipt.startswith('Verified'),receipt
         pump()
         p = list(overlay.panels.values())[-1]
@@ -170,7 +166,7 @@ def run(folder,driver,scope,ids,overlay):
     outbound = video()
     for display,(pos,u,v),panel in zip(scope.layout,points,overlay.panels.values()):
         did = display[0]
-        detail = visual.snapshot(s,dict(kind='magnify',x=u,y=v),s.generation)
+        detail = visual.snapshot(s,dict(kind='magnify',x=u,y=v),s.generation,passive=True)
         a = tile(detail.render(),scope,pos,detail.crop)
         b = physical_panel(panel,pos,150)
         assert not mint(tile(detail.detail,scope,pos,detail.crop)).any()
@@ -182,10 +178,11 @@ def run(folder,driver,scope,ids,overlay):
               'Detail pixel distances',tip(a),tip(b),'mask overlap',round(overlap,3))
         assert max(*errors,tip(a),tip(b))<=2 and overlap>.8
     overlay.clear()  # Explicit test-only teardown. No production panel is touched.
+    pump()  # Let WindowServer retire the old panel IDs before the next fixture.
     text = ' '.join(Path(__file__).with_name('portrait.path').read_text().split())
     pos,u,v = mark('show_drawing',scope.layout[0],text)
     assert mint(tile(video(),scope,pos,size=220)).sum()>400
-    view = visual.snapshot(s,dict(kind='magnify',x=u,y=v),s.generation)
+    view = visual.snapshot(s,dict(kind='magnify',x=u,y=v),s.generation,passive=True)
     event = visual.image_event('check','Drawing',view.render())
     encoded = event['item']['output'][1]['image_url'].split(',')[1]
     with Image.open(BytesIO(base64.b64decode(encoded))) as jpeg:

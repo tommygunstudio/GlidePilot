@@ -90,7 +90,7 @@ class StreamPanel:
         self.stats.place(x=PAD,y=179 if host.WINDOWS else 135,width=INNER,height=35)
         self.model_buttons={}
         if not host.WINDOWS:
-            self.intelligence_label=label(self.home,'Intelligence',13,LIGHT,True)
+            self.intelligence_label=label(self.home,'Control AI',13,LIGHT,True)
             self.intelligence_label.place(x=PAD,y=176,width=90,height=35)
             for i,model in enumerate(action_models.MENU_CHOICES):
                 button=Button(self.home,action_models.short_name(model),lambda m=model:self.choose_model(m),
@@ -832,7 +832,11 @@ class StreamPanel:
         if self.actions.get():
             hint=('Model can replace and send chats directly.' if not host.WINDOWS and self.model_chat.get()
                   else 'Nearby speech can control apps without prompts.')
-        else: hint='Ask about your screen. Desktop control is off.'
+        elif host.WINDOWS: hint='Ask about your screen. Desktop control is off.'
+        else:
+            hint=('Ask for step-by-step guidance with drawings.\n'+
+                  ('Spoken guidance is on. You control the Mac.' if self.spoken.get()
+                   else 'Turn on Spoken responses for narration.'))
         if not self.key.get().strip(): hint='Add your API key in Settings to get started.'
         if self.mic.current()<0 or not self.screens: hint='No input available. Refresh devices in Settings.'
         self.stats.configure(text=self.notice or hint,fg=WARN if self.problem else MUTED)
@@ -879,7 +883,8 @@ class StreamPanel:
         for value,button in self.model_buttons.items():
             button.effect(style='start' if value==selected else 'secondary')
         model=action_models.short_name(selected) if host.WINDOWS else action_models.LABELS.get(selected,'Custom')
-        self.billing.configure(text=f'{TIME_OPTIONS[minutes]} · {rate} + {model} and tools',fg=MUTED if minutes else WARN)
+        extras=model+' and tools' if host.WINDOWS or self.actions.get() else 'Terra guidance'
+        self.billing.configure(text=f'{TIME_OPTIONS[minutes]} · {rate} + {extras}',fg=MUTED if minutes else WARN)
 
     def set_limit(self,minutes):
         if self.stop is not None:return
@@ -947,6 +952,7 @@ class StreamPanel:
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
             self.actions.set(not self.actions.get())
+            self.show_time_limit()
             self.notice_text()
     def refresh_screens(self):
         try: screens=displays()
@@ -1024,6 +1030,7 @@ class StreamPanel:
             self.estimate_partial=None
             self.cost.configure(text='$0.00' if self.local else '≈$0.00')
             mode='Live control' if self.actions.get() else 'View only'
+            if not host.WINDOWS and not self.actions.get():mode='View only · Terra guidance'
             if self.local: mode='On-device only'
             detail=('Generated media only' if self.testing else mode+' · '+TIME_OPTIONS[self.minutes.get()])
             if not self.local and not self.testing and self.actions.get():

@@ -91,7 +91,7 @@ class Request:
     receipt: Future = field(default_factory=Future)
 
 
-def run(s, step, valid, same_patch):
+def run(s, step, valid, same_patch, *, passive=False):
     """Resolve only against the assistant's view. Never dispatch a pointer action."""
     started = time.monotonic()
     mark = None
@@ -104,13 +104,13 @@ def run(s, step, valid, same_patch):
         if not located:
             return 'Position outside the current view or in a display gap.'
         display, pos, action = located
-        target = visual.hit(view.rows, pos, display, s.driver)
+        target = visual.hit(view.rows, pos, display, s.driver, passive=passive)
         if not target or target[2] != 0:
             return 'Covered or missing app window. No annotation shown.'
         fresh = s.screen.get_detail(view.crop)[0] if view.detail is not None else s.screen.get()
         if (not same_patch(view.pixels, fresh, action)
-                or visual.hit(visual.stack(s.driver), pos, display, s.driver) != target
-                or visual.focus(s.driver) != view.keyboard or s.view is not view):
+                or visual.hit(visual.stack(s.driver), pos, display, s.driver, passive=passive) != target
+                or visual.focus(s.driver,passive=passive) != view.keyboard or s.view is not view):
             return 'The visible target changed. No annotation shown.'
         mark = Mark(display, pos, step['kind'], step['text'].strip())
     if not valid():

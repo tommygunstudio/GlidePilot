@@ -301,7 +301,8 @@ def run():
             for model in action_models.MENU_CHOICES:
                 panel.model_menu.invoke(action_models.LABELS[model])
                 assert panel.backend.get()==action_models.selected()==model
-                assert action_models.short_name(model) in panel.billing['text']
+                expected=action_models.short_name(model) if quick_decisions.host.WINDOWS or panel.actions.get() else 'Terra guidance'
+                assert expected in panel.billing['text']
                 if not quick_decisions.host.WINDOWS:assert panel.model_buttons[model].style=='start'
             panel.model_menu.invoke(action_models.LABELS[action_models.ASTRA])
             print('Saved intelligence choices and menu synchronization passed')
@@ -325,10 +326,14 @@ def run():
                     button.invoke()
                     root.update()
                     assert panel.backend.get()==action_models.selected()==model
-                    assert action_models.LABELS[model] in panel.billing['text']
+                    assert 'Terra guidance' in panel.billing['text']
                     assert panel.billing.winfo_reqwidth()<=panel.billing.winfo_width()
                     assert button.style=='start' and sum(b.style=='start' for b in panel.model_buttons.values())==1
                     assert panel.stop is None and not panel.actions.get()
+                panel.tools.invoke()
+                assert action_models.LABELS[model] in panel.billing['text']
+                panel.tools.invoke()
+                assert 'Terra guidance' in panel.billing['text']
                 print('Muted panel Auto, Terra, Sol and Astra buttons, spending alert, layout and persistence passed')
             app.stream.key.delete(0,'end')
             app.stream.probe.invoke()

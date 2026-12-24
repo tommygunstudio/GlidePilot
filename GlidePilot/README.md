@@ -1,4 +1,4 @@
-# GlidePilot 0.11.3 build 77 for macOS
+# GlidePilot 0.11.3 build 78 for macOS
 
 > [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -41,15 +41,19 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
-## Show me where (Mac build 77)
+## Show me where (Mac build 78)
 
-In a Live session with control enabled, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. It checks the visible app window and nearby pixels before drawing. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
+For a lesson, leave **Control my Mac** off and choose **Start sharing · view only**. Turn on **Spoken responses** for narration or switch it off to follow the captions and drawings. Say “Teach me how to export this. Point to the first step and wait for me.” Ask “Did I do that correctly?” when you are ready. For fewer words, ask for an arrow without a label. You can also ask for spoken directions alone.
+
+The learner controls the Mac. View-only Live needs screen recording and microphone access. It works without Accessibility or full control, even if those grants were never enabled. The only tool, `mac_guidance`, can inspect or magnify the shared image, draw and explicitly clear marks. It cannot send input, change focus, record clips, access files or change other apps. This session switch leaves macOS grants and separate MCP access unchanged.
+
+In either Live mode, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. It checks the visible app window and nearby pixels before drawing. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
 
 Marks stay at **fixed screen positions until you explicitly clear them**. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Marks survive the end of sharing and MCP disconnects while GlidePilot is running. The rendered ink is visible in Live video and observation images, including magnified views and MCP results. GlidePilot keeps the raw capture separate for input checks. Control windows and settings are still excluded. Existing marks can be shared when a new session starts. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
 
 Say “Clear the annotations” in Live or choose **Session → Clear annotations** in GlidePilot, including when disconnected. This removes all marks. Escape retains its existing session controls.
 
-- Live uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
+- Live with control enabled uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
 - An approved MCP client can call `desktop_observe` then `desktop_annotate` with, for example, `{"view":1,"x":250,"y":500,"style":"arrow","label":"Search"}`. Substitute the actual view ID and target. Coordinates run from 0 to 1000 relative to the returned image. The view must be under 12 seconds old and is consumed by the request. This age check applies only before placing a mark. Styles are `circle`, `arrow` and `label`. Use up to 48 printable characters on one line. Text is optional for circles and arrows. Call `desktop_clear_annotations` with `{}` only when asked.
 
 - To sketch, use Live action `show_drawing` with commands in `text`, or MCP style `drawing` with commands in `path` and no label. A 420-point square centers at the selected point and stays within the display. Use up to 256 space-separated commands and 4096 characters. Start with `Mx,y`, draw straight segments with `Lx,y` and cubic curves with `Cx1,y1,x2,y2,x,y`. Coordinates are integers from 0 to 1000 across the square from top left. For example, `M150,850 L500,150 L850,850 L150,850` draws a triangle.
@@ -62,7 +66,7 @@ With two displays and existing screen permission for the test host, run `PYTHONP
 
 For manual verification, use an isolated test login with the modified source and a disposable, read-only sample window.
 
-1. Ask for each style over visible controls. Confirm the pointer, front window, keyboard focus and document remain unchanged. Move the pointer through the ink over a control with a hover effect and check that the effect still works.
+1. With **Control my Mac** off, try spoken guidance, captions and a wordless arrow. Ask it to click or type and verify that only the learner can act. Ask for each style over visible controls. Confirm the pointer, front window, keyboard focus and document remain unchanged. Move the pointer through the ink over a control with a hover effect and check that the effect still works.
 2. Try a magnified view and a control near each screen edge. Repeat on displays with different scales and with a secondary screen left of or above the primary. Check that the circle center or arrow tip lands on the requested control.
 3. Wait at least 30 seconds, move the sample window, change apps, ask for another mark and end the session. All existing marks should stay put. Choose **Session → Clear annotations** and check that they all disappear.
 4. In a fresh test session, repeat using the spoken clear request or the MCP clear tool. Confirm a consumed view ID cannot place a new mark or remove an existing one.
@@ -129,7 +133,7 @@ Switching off discards queued speech. Microphone input, captions, desktop contro
 
 ### Live action model
 
-Before starting a session, choose **Auto**, **Terra**, **Sol** or **Astra** under **Intelligence** on the main panel or use **Session → Intelligence model**. A fixed selection applies throughout the next Live control session. The available choices are [GPT-6.1 Terra, GPT-6.2 Sol and GPT-6.3 Astra](https://developers.openai.com/api/docs/models). Astra is the default. The choice is saved locally for the next launch. The three models use low reasoning effort, with no request for priority billing. View-only mode has no desktop action model. Project availability varies. The voice model remains GPT-Live-1.2. [Compare current API rates](https://developers.openai.com/api/docs/pricing).
+Before starting a session, choose **Auto**, **Terra**, **Sol** or **Astra** under **Control AI** on the main panel or use **Session → Intelligence model**. A fixed selection applies throughout the next Live control session. The available choices are [GPT-6.1 Terra, GPT-6.2 Sol and GPT-6.3 Astra](https://developers.openai.com/api/docs/models). Astra is the default. The choice is saved locally for the next launch. The three models use low reasoning effort, with no request for priority billing. View-only sessions use a separate Terra worker with a small guidance tool. Live is instructed to answer ordinary questions directly. Guidance can add model charges to the Live session. It skips Quick decisions and automatic model upgrades. The control model preference stays unchanged. Project availability varies. The voice model remains GPT-Live-1.2. [Compare current API rates](https://developers.openai.com/api/docs/pricing).
 
 **Auto** starts with Terra for routine actions. English speech cues on this Mac suggest Sol for multi-step requests and Astra for complex work. Terra can correct a first malformed action or review a refreshed screen without switching. Further problems or a first-response stall can move Terra to Sol, then Sol to Astra. Switching models never repeats an action. Auto waits for more speech before switching on weak or unfinished cues. Focus mismatches get one local window recheck. Ambiguity still blocks input. Auto releases a temporary upgrade after verification or repeated navigation progress. Task completion or an explicit task stop resets Auto to Terra. A blocker, retry limit or worker timeout preserves the current route for follow-up speech. A complex request can still use Astra directly. The router has no extra model call. Diagnostics include approximate context sizes in characters for action instructions, history, project notes and tools. History and project notes are included in the instruction count. These counts cannot identify which tokens the service cached. It sends only the model setting using [Live session updates](https://developers.openai.com/api/docs/guides/live-delegation). The panel shows the acknowledged selection. Work already underway can use the previous model. Short confirmations generally retain the current model. A short routine request or the word “and” alone no longer promotes a request to Sol. Explicit sequences, multiple operations and tasks such as drafting or reviewing can still select Sol. The router can misclassify a task. Choose a fixed model before sharing when you want predictable behavior.
 
@@ -193,7 +197,7 @@ Luna chooses which information to include on a desktop observation or a result a
 
 ### Mac chat and local diagnostics
 
-Check the start button for **with control** or **view only** before sharing. The latter lets you ask about the screen with desktop actions disabled.
+Check the start button for **with control** or **view only** before sharing. The latter supports narrated lessons and drawings with desktop actions disabled.
 
 Before starting a session, choose **Session → Let the model edit and send chats directly** to let the model use clicks, shortcuts, direct typing and Return in Codex and ChatGPT. The choice is saved on this Mac. **When enabled, the model can overwrite an existing draft and send a message without asking for confirmation.** Nearby speech or a model mistake can cause unintended changes. Turn the option off to restore the chat restrictions and **Replace once** prompt. End & mute still stops sharing and control. The local typing test stays draft-only.
 
@@ -293,7 +297,7 @@ The model interprets speech and the screens together. GlidePilot displays captio
 
 The model can observe both screens, focus or manage windows, open installed apps, navigate to HTTPS addresses, inspect a magnified region, point, click, double-click, right-click, scroll, type and use keyboard shortcuts. Verified coordinates, window identity, coverage, secure field protection and macOS permissions still apply. If a target moves or is covered, the driver returns the failure to the model. It does not guess a replacement.
 
-The model decides when a task ends or when to request a disconnect. Speech recognition, network delay or a model error can delay a spoken stop. Use **End & mute** for an immediate local stop. It cancels pending actions. Inputs already delivered cannot be recalled. Check the result before repeating an action. View-only mode exposes no desktop tools.
+The model decides when a task ends or when to request a disconnect. Speech recognition, network delay or a model error can delay a spoken stop. Use **End & mute** for an immediate local stop. It cancels pending actions. Inputs already delivered cannot be recalled. Check the result before repeating an action. View-only mode exposes only passive guidance.
 
 ### Local verification
 
@@ -375,7 +379,7 @@ When you start a task, the selected provider receives the target app name, reque
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 77` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 78` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 

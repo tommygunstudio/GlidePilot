@@ -2,7 +2,7 @@
 
 | Platform | Source in this checkout | Download |
 | --- | --- | --- |
-| Apple Silicon, macOS 14+ | [0.11.3 build 77](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
+| Apple Silicon, macOS 14+ | [0.11.3 build 78](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
 
 The Mac download includes Demo mode, recording, project and task memory, and conversation search.
 
@@ -18,9 +18,13 @@ We want to hear from people who rely on voice or alternative input every day. Te
 
 Good places to start include keyboard and VoiceOver access to **End & mute**, handling natural pauses without losing a task, and checking that an edit took effect across different display sizes. See [contribution ideas and test instructions](CONTRIBUTING.md).
 
+## What’s new in Mac build 78
+
+For a guided lesson, leave **Control my Mac** off, turn on **Spoken responses** and choose **Start sharing · view only**. Try *“Teach me how to export this. Point to the first step and wait for me.”* GlidePilot can draw over a visible window while you operate the app. You can ask for spoken directions alone or a wordless arrow. [View-only guidance](GlidePilot/README.md#show-me-where-mac-build-78) uses Terra for visual requests and can incur model charges.
+
 ## What’s new in Mac build 77
 
-[Show me where](GlidePilot/README.md#show-me-where-mac-build-77) lets Live and approved MCP clients mark a visible location with a circle, arrow, label or line drawing. Live video and observations now include the rendered ink. The marks stay in place until you ask to clear them or choose **Session → Clear annotations**. Build 77 is a local source update. The published download below is still build 75.
+[Show me where](GlidePilot/README.md#show-me-where-mac-build-78) lets Live and approved MCP clients mark a visible location with a circle, arrow, label or line drawing. Live video and observations now include the rendered ink. The marks stay in place until you ask to clear them or choose **Session → Clear annotations**. Build 77 is a local source update. The published download below is still build 75.
 
 ## What’s new in Mac build 75
 
@@ -68,7 +72,7 @@ This version can check initial click targets against recent frames and a new cap
 
 GlidePilot can run an ordered group of visible clicks, window focus and keystrokes from one model request. It checks the target at each step and sends the final view back. Control stays interruptible. When the model needs to inspect new information, it can request another turn.
 
-While muted, choose **Settings → Session length** for 5, 10 or 20 minutes, or No time limit. On Mac the timer estimates active video and reported action model usage. Tools and Decisions cost extra. Choose Auto, GPT-6.1 Terra, GPT-6.2 Sol or GPT-6.3 Astra (default) under **Intelligence** on the muted panel or in **Session → Intelligence model**. GlidePilot remembers the selection locally. See the [model and billing guide](GlidePilot/README.md#live-action-model).
+While muted, choose **Settings → Session length** for 5, 10 or 20 minutes, or No time limit. On Mac the timer estimates active video and reported action model usage. Tools and Decisions cost extra. Choose Auto, GPT-6.1 Terra, GPT-6.2 Sol or GPT-6.3 Astra (default) for full control under **Control AI** on the muted panel or in **Session → Intelligence model**. GlidePilot remembers the selection locally. See the [model and billing guide](GlidePilot/README.md#live-action-model).
 
 ## Local Navigation and Live
 
