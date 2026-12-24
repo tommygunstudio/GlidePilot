@@ -117,7 +117,7 @@ def run(s, step, valid, same_patch, *, passive=False):
         return 'Cancelled.'
     request = Request(mark, valid, started)
     s.report('annotation', request)
-    # Bound the UI handoff only. Accepted panels have no timer or session binding.
+    # Bound the UI handoff only. The Live UI handles cleanup on disconnect.
     try:
         return request.receipt.result(timeout=2)
     except TimeoutError:
@@ -153,7 +153,7 @@ class Overlay:
                 result = 'Stopped. Annotation limit reached. Ask the user before clearing.'
             else:
                 self.show(request.mark)
-                result = 'Verified annotation shown until explicitly cleared. No input sent. Inspect the rendered ink in the returned view.'
+                result = 'Verified annotation shown. No input sent. Inspect the rendered ink in the returned view.'
         except Exception:
             result = 'Stopped. Could not confirm the annotation request.'
         request.receipt.set_result(result)

@@ -317,7 +317,7 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
     if not host.WINDOWS:
         mark_instructions=(' For “show me where”, highlighting or overlay sketches, delegate passive guidance only. Inspect rendered ink before reporting it. Never click, '
                   'move the pointer, focus, type or change an app for these requests. '
-                  'Markers persist. Delegate clear_annotations only when the user explicitly asks to clear them. ')
+                  'Ending sharing clears all marks automatically. During sharing delegate clear_annotations only on explicit request. ')
         live+=goal_context.SHARED+goal_context.VOICE+mark_instructions
         operator+=goal_context.SHARED+goal_context.OPERATOR+(
             ' For guidance or drawing observe/magnify then use show_* alone. Inspect the ink. '
@@ -554,11 +554,15 @@ class DesktopSource:
                            guidance=self.guidance)
             if suffix is not None:suffix.append(preference_prompt(self.custom_instructions))
         if isinstance(self.did,DesktopMap):
-            layout=(' The image contains all active displays in their physical arrangement. '
-                    'Except for explicitly marked Detail crops, all coordinates, including window bounds [x,y,width,height], use 0–1000 over the entire image, '
-                    'with origin at top left. Never scale separately per display. Ignore blank gaps. '+self.did.describe()+
-                    '. Locate targets across all displays using the spoken goal, app, visible content and location. '
-                    'Except for unclear recording targets, do not ask the user to select a display, move a window or bring it forward.')
+            if self.guidance:
+                layout=(' All shared displays are visible together. Locate the target across them without '
+                        'asking the learner to select a display. '+self.did.describe())
+            else:
+                layout=(' The image contains all active displays in their physical arrangement. '
+                        'Except for explicitly marked Detail crops, all coordinates, including window bounds [x,y,width,height], use 0–1000 over the entire image, '
+                        'with origin at top left. Never scale separately per display. Ignore blank gaps. '+self.did.describe()+
+                        '. Locate targets across all displays using the spoken goal, app, visible content and location. '
+                        'Except for unclear recording targets, do not ask the user to select a display, move a window or bring it forward.')
             if suffix is not None:suffix.append(layout)
             else:
                 session['instructions']+=layout
@@ -951,9 +955,13 @@ class DesktopSource:
             except Exception as exc:
                 result+=' '+front
                 self.log('windows.error',exc=exc)
-        basis=('Detail crop [x,y,width,height] in Screen units '+str(view.crop)+
-               '. Use app Detail on this image. The view remains selected. Use observe to zoom out.' if view.crop else
-               'Screen image includes all displays. Use app Screen for positions.')
+        if self.guidance:
+            basis=('Close-up. Observe to zoom out.' if view.crop else 'All displays. Ignore blank gaps.')
+            basis+=' Use positions relative to this image.'
+        else:
+            basis=('Detail crop [x,y,width,height] in Screen units '+str(view.crop)+
+                   '. Use app Detail on this image. The view remains selected. Use observe to zoom out.' if view.crop else
+                   'Screen image includes all displays. Use app Screen for positions.')
         if self.goal and compact:
             if result.startswith('Observed detail from the shared desktop. '):
                 result=result.removeprefix('Observed detail from the shared desktop. ')
@@ -1279,16 +1287,22 @@ class DesktopSource:
         if not current() or item.get('name')!=view_guidance.NAME:return
         identity=item['call_id']
         event=None
+        kind=None
         try:
-            args=view_guidance.parse(json.loads(item['arguments']))
+            args=view_guidance.parse(json.loads(item['arguments']),self.view)
         except (KeyError,TypeError,ValueError):
-            outcome,reason,result='blocked','invalid_action','Invalid guidance request. No mark changed.'
+            outcome,reason,result='blocked','invalid_action','No mark changed. Check the operation and unused fields internally.'
         else:
             kind=args['kind']
             self.log('action.plan',seq=seq,kind=kind,generation=gen)
             try:
                 if kind in view_guidance.LOOK:
                     result='Observed shared screen.'
+                elif kind!=annotations.CLEAR and self.view is None:
+                    # A direct mark request needs a grounded view. Return it in
+                    # this call and let the worker locate the target silently.
+                    args=dict(kind='observe')
+                    result='Observed shared screen. No mark yet. Locate the target here and place the requested mark.'
                 else:
                     result=await asyncio.to_thread(annotations.run,self,args,current,same_patch,passive=True)
                 outcome,reason=outcome_for(result)
@@ -1303,7 +1317,13 @@ class DesktopSource:
         if not current():return
         self.log('action.result',seq=seq,result=outcome,reason=reason)
         self.report('status','Streaming')
-        self.report('blocked' if outcome=='blocked' else 'action',result)
+        if outcome=='observed':
+            status='Checking the shared view…'
+        elif outcome=='verified':
+            status='Annotations cleared.' if kind==annotations.CLEAR else 'Guide drawn.'
+        else:
+            status='Could not verify the guide.'
+        self.report('blocked' if outcome=='blocked' else 'action',status)
         self.return_tool(c,identity,seq,outcome,result,event)
 
     def invalid_limit(self,tool,raw):

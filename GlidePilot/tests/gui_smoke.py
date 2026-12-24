@@ -524,6 +524,29 @@ def run():
             assert panel.stop.is_set()
             panel.events.put(('done',None))
             wait(lambda:panel.stop is None)
+            if not quick_decisions.host.WINDOWS:
+                for control in (False,True):
+                    panel.actions.set(control)
+                    for ending in ('manual','disconnect','done'):
+                        panel.stop=threading.Event()
+                        panel.testing=panel.local=False
+                        panel.lock(True)
+                        with patch.object(app.overlay,'clear',wraps=app.overlay.clear) as clear:
+                            panel.source=Mock()
+                            panel.source.mic=Mic(None,Mock(),panel.stop)
+                            panel.toggle_mic()
+                            assert panel.source.mic.muted and not clear.called
+                            if ending=='manual':
+                                panel.end()
+                                clear.assert_called_once()
+                            elif ending=='disconnect':
+                                panel.stop.set()
+                                wait(lambda:clear.called)
+                            panel.events.put(('done',None))
+                            wait(lambda:panel.stop is None)
+                            clear.assert_called_once()
+                panel.actions.set(False)
+                print('Both Live modes clear once on end or disconnect and preserve marks on mute')
             for minutes in (5,10,20):
                 panel.set_limit(minutes)
                 panel.stop=threading.Event()

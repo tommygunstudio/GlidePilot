@@ -147,10 +147,11 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.guide,self.call=s,c
         return s
 
-    async def guide_call(self,kind,app='Frontmost',x=0,y=0,text='',*,tool='mac_guidance',**extra):
+    async def guide_call(self,kind,app=None,x=0,y=0,text='',*,tool='mac_guidance',**extra):
         c=self.call
         before=c.channel.send.call_count
-        args=dict(kind=kind,app=app,x=x,y=y,text=text,**extra)
+        args=dict(kind=kind,x=x,y=y,text=text,**extra)
+        if app is not None:args['app']=app
         item=dict(type='function_call',name=tool,call_id='g'+str(len(self.guide.calls)),arguments=json.dumps(args))
         c.message(json.dumps(dict(type='response.event',delegation_id='guide',
                                   event=dict(type='response.output_item.done',item=item))))
@@ -178,6 +179,9 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(worker['parallel_tool_calls'])
         tool,=worker['tools']
         self.assertEqual(tool['name'],'mac_guidance')
+        self.assertEqual(set(tool['parameters']['properties']),{'kind','x','y','text'})
+        self.assertNotIn('Frontmost',str(config))
+        self.assertNotIn('Use app',str(config))
         self.assertEqual(set(tool['parameters']['properties']['kind']['enum']),
                          {'observe','magnify',*guides.KINDS})
         self.assertNotIn('mac_control',str(config))
@@ -204,6 +208,43 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.guide_call('clear_annotations'))['status'],'verified')
         self.assertFalse(self.overlay.panels)
 
+    async def test_training_binds_each_mark_to_last_image(self):
+        self.view_only()
+        result=await self.guide_call('observe')
+        self.assertNotIn('Use app',result['image'])
+        await self.guide_call('magnify',x=750,y=500)
+        await self.guide_call('magnify',x=500,y=500)
+        result=await self.guide_call('show_arrow',x=500,y=500)
+        self.assertEqual(result['status'],'verified',result)
+        self.assertIn('Close-up',result['image'])
+        await self.guide_call('observe')
+        await self.guide_call('show_circle',x=250,y=500)
+        self.assertEqual([m.pos for m,_ in self.created],[(500,400),(-500,400)])
+        self.assertEqual((await self.guide_call('clear_annotations'))['status'],'verified')
+        self.assertFalse(self.overlay.panels)
+
+    async def test_training_replays_build_78_and_rejects_mismatched_views(self):
+        self.view_only()
+        result=await self.guide_call('observe','Screen',0,0,'')
+        self.assertEqual(result['status'],'observed',result)
+        self.assertEqual((await self.guide_call('show_arrow',x=750,y=500))['status'],'verified')
+        await self.guide_call('magnify','Screen',250,500)
+        for kind,app in [('show_arrow','Screen'),('clear_annotations','Screen'),('observe','Other')]:
+            self.assertEqual((await self.guide_call(kind,app))['status'],'blocked')
+        self.assertEqual(len(self.overlay.panels),1)
+
+    async def test_ungrounded_mark_gets_an_image_without_drawing(self):
+        s=self.view_only()
+        result=await self.guide_call('show_arrow',x=250,y=500)
+        self.assertEqual(result['status'],'observed',result)
+        self.assertIsNotNone(s.view)
+        self.assertFalse(self.created)
+        self.assertEqual((await self.guide_call('show_arrow',x=250,y=500))['status'],'verified')
+        s.input_activity(time.monotonic(),new_turn=True)
+        s.delegated()
+        self.assertEqual((await self.guide_call('observe'))['status'],'observed')
+        self.assertEqual(len(self.overlay.panels),1)
+
     async def test_training_rejects_other_tools_and_malformed_calls(self):
         s=self.view_only()
         for name in ('mac_control','mac_files','mac_drag','mac_keyboard'):
@@ -228,7 +269,7 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.guide_call('show_circle','Screen',250,500))
         self.assertFalse(self.created)
 
-    async def test_live_marks_persist_across_target_changes_speech_and_session_end(self):
+    async def test_live_marks_persist_across_target_changes_and_speech_until_end(self):
         await self.f.v.step('observe')
         await self.f.v.step('show_circle','Screen',250,500,'First')
         self.assertEqual(self.created[0][0].pos, (-500,400))
@@ -239,18 +280,47 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         await self.f.v.step('magnify',x=750,y=500)
         self.assertEqual(await self.f.v.step('show_arrow','Detail',500,500,'Next'),'verified')
         self.assertEqual(self.created[1][0].pos, (500,400))
-        self.s.stop.set()
-        self.s.close()
         self.assertEqual(visual.annotation_panels, {500,501})
         for _,panel in self.created:
             panel.orderFrontRegardless.assert_called_once()
             panel.makeKeyAndOrderFront_.assert_not_called()
             panel.orderOut_.assert_not_called()
             panel.close.assert_not_called()
-        self.overlay.clear()
+        from stream_panel import StreamPanel
+        ui=StreamPanel.__new__(StreamPanel)
+        ui.agent=None
+        ui.live_overlay=self.overlay
+        ui.stop,ui.source=self.s.stop,self.s
+        ui.answer_review=ui.log=ui.session_menu=ui.state=Mock()
+        ui.mute_index=0
+        ui.end()
+        self.assertTrue(ui.stop.is_set())
         self.assertFalse(visual.annotation_panels)
+        self.assertFalse(__import__('annotation_image').layers)
+        ui.clear_live_annotations()
+        self.s.close()
         for _,panel in self.created:
             panel.close.assert_called_once()
+
+    async def test_view_only_end_discards_delayed_marks_and_video_ink(self):
+        from stream_panel import StreamPanel
+        s=self.view_only()
+        await self.guide_call('observe')
+        await self.guide_call('show_arrow',x=750,y=500)
+        pending=guides.Request(self.created[0][0],lambda:True,time.monotonic())
+        ui=StreamPanel.__new__(StreamPanel)
+        ui.live_overlay=self.overlay
+        ui.stop,ui.source=s.stop,s
+        ui.agent=None
+        ui.answer_review=ui.log=ui.session_menu=ui.state=Mock()
+        ui.mute_index=0
+        s.stop.set()  # remote disconnect before the local End command
+        ui.end()
+        self.overlay.apply(pending)
+        self.assertEqual(pending.receipt.result(),'Cancelled.')
+        self.assertFalse(self.overlay.panels)
+        self.assertFalse(visual.annotation_panels)
+        self.assertEqual(s.picture().getpixel((1500,400)),(255,255,255))
 
     async def test_drawing_in_live_video_and_tool_result_with_clean_input(self):
         await self.f.v.step('observe')

@@ -146,7 +146,7 @@ def run(folder,driver,scope,ids,overlay):
         x,y,w,h = display[2]
         u,v = scope.normalized((x+w/2,y+h/2,0,0))[:2]
         pos = action_position(Action('point','','',x=u,y=v),scope.bounds)
-        step = view_guidance.parse(dict(kind=kind,app='Screen',text=text,x=u,y=v))
+        step = view_guidance.parse(dict(kind=kind,text=text,x=u,y=v))
         s.view = visual.snapshot(s,dict(kind='observe'),s.generation,passive=True)
         from desktop import contains
         assert any(row[1] in ids and contains(row[3],pos) for row in s.view.rows)
@@ -197,8 +197,13 @@ def run(folder,driver,scope,ids,overlay):
     with Image.open(folder/'portrait.png') as reopened:
         assert image.tobytes()==reopened.convert('RGB').tobytes()
     assert len(overlay.panels)==1
+    from stream_panel import StreamPanel
+    ui=StreamPanel.__new__(StreamPanel)
+    ui.live_overlay=overlay
     s.close()
-    assert len(overlay.panels)==1
+    ui.clear_live_annotations()
+    assert not overlay.panels and not visual.annotation_panels
+    assert not __import__("annotation_image").layers
 
 
 if __name__=='__main__':

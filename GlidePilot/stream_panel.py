@@ -56,6 +56,7 @@ class StreamPanel:
         self.p=pilot
         self.log=diagnostics.current
         self.stop=self.source=None
+        self.live_overlay=None
         self.agent=None
         self.local=False
         self.events=queue.SimpleQueue()
@@ -1018,6 +1019,8 @@ class StreamPanel:
         self.live_status='Connecting…'
         self.render_mic(False)
         if busy:
+            if not (host.WINDOWS or self.local or self.testing):
+                self.live_overlay=self.p.overlay
             self.clip_result=''
             self.summary=''
             for text in (self.heard,self.answer,self.action):text.configure(text='')
@@ -1230,7 +1233,14 @@ class StreamPanel:
             finally: report('done',None)
         threading.Thread(target=worker,daemon=True).start()
 
+    def clear_live_annotations(self):
+        # The AppKit owner must release panels on the UI thread. Detach once,
+        # whether End & mute, a remote stop, or worker completion arrives first.
+        overlay,self.live_overlay=self.live_overlay,None
+        if overlay is not None:overlay.clear()
+
     def poll(self):
+        if self.stop and self.stop.is_set():self.clear_live_annotations()
         if self.agent:self.agent.poll()
         self.refresh_tick=(self.refresh_tick+1)%20
         if self.stop is None and self.refresh_tick==0: self.refresh_screens()
@@ -1293,6 +1303,7 @@ class StreamPanel:
                 self.action.configure(text=v,fg=MINT if v.startswith('Verified') else WARN)
             if k=='memory_error':self.memory_error=v
             if k=='done':
+                self.clear_live_annotations()
                 self.answer_review(False)
                 self.show_recording(None)
                 if self.rehearsing:
@@ -1319,6 +1330,7 @@ class StreamPanel:
             if self.source: self.source.cancel.set()
             self.session_menu.entryconfigure(self.mute_index,state='disabled')
             self.state.configure(text='Ending session…')
+        if self.stop:self.clear_live_annotations()
 
     def close(self):
         self.cancel_typing()
