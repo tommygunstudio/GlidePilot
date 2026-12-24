@@ -36,7 +36,7 @@ PROPS={
 if not host.WINDOWS:
     PROPS['text']['description']+=(
         ' Use show_circle, show_arrow or show_label alone for passive guidance at Screen or Detail x,y. '
-        'Use a short label (up to 48 characters, optional for circle or arrow). No secrets. '
+        'Marks can target visible floating panels, menus and the desktop too. Use a short label (up to 48 characters, optional for circle or arrow). No secrets. '
         'For an overlay sketch use show_drawing alone at Screen or Detail x,y. A 420 pt square centers there, '
         'clamped to the display. In text send up to 256 space-separated path commands, starting with M. '
         'Use Mx,y to move, Lx,y for lines and Cx1,y1,x2,y2,x,y for cubic curves. '

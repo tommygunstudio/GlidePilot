@@ -7,7 +7,8 @@ import time
 import annotation_image
 
 from core import Action
-from display_map import DesktopMap, pointer
+from desktop import contains
+from display_map import DesktopMap, pointer, stable
 import visual_loop as visual
 
 SHOW = ('show_circle', 'show_arrow', 'show_label')
@@ -91,7 +92,19 @@ class Request:
     receipt: Future = field(default_factory=Future)
 
 
-def run(s, step, valid, same_patch, *, passive=False):
+def surface(rows, pos, display, driver):
+    """A mark needs visible pixels, not an input-capable window."""
+    target = visual.hit(rows, pos, display, driver, passive=True)
+    if target is not None:
+        return target
+    # Capture omits our own UI. Never mark a target hidden underneath it.
+    if any(pid == driver.own_pid and contains(box, pos) for pid, _, _, box in rows):
+        return None
+    # Quartz omits desktop elements. A real display pixel can have no row.
+    return ("desktop", display[0])
+
+
+def run(s, step, valid, same_patch):
     """Resolve only against the assistant's view. Never dispatch a pointer action."""
     started = time.monotonic()
     mark = None
@@ -104,13 +117,13 @@ def run(s, step, valid, same_patch, *, passive=False):
         if not located:
             return 'Position outside the current view or in a display gap.'
         display, pos, action = located
-        target = visual.hit(view.rows, pos, display, s.driver, passive=passive)
-        if not target or target[2] != 0:
-            return 'Covered or missing app window. No annotation shown.'
+        target = surface(view.rows, pos, display, s.driver)
+        if target is None:
+            return 'Covered by GlidePilot. No annotation shown.'
         fresh = s.screen.get_detail(view.crop)[0] if view.detail is not None else s.screen.get()
         if (not same_patch(view.pixels, fresh, action)
-                or visual.hit(visual.stack(s.driver), pos, display, s.driver, passive=passive) != target
-                or visual.focus(s.driver,passive=passive) != view.keyboard or s.view is not view):
+                or surface(visual.stack(s.driver), pos, display, s.driver) != target
+                or not stable(s.did, s.driver.displays()) or s.view is not view):
             return 'The visible target changed. No annotation shown.'
         mark = Mark(display, pos, step['kind'], step['text'].strip())
     if not valid():

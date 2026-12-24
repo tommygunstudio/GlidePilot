@@ -97,7 +97,8 @@ def make_panel(mark):
     panel.setMovable_(False)
     panel.setExcludedFromWindowsMenu_(True)
     panel.setAnimationBehavior_(A.NSWindowAnimationBehaviorNone)
-    panel.setLevel_(A.NSFloatingWindowLevel + 2)
+    # Stay above floating palettes, the menu bar and open pop-up menus.
+    panel.setLevel_(A.NSPopUpMenuWindowLevel + 1)
     panel.setCollectionBehavior_(A.NSWindowCollectionBehaviorCanJoinAllSpaces |
                                  A.NSWindowCollectionBehaviorFullScreenAuxiliary |
                                  A.NSWindowCollectionBehaviorCanJoinAllApplications |

@@ -41,7 +41,7 @@ def canvas(scope):
     # A separate, non-activating process supplies real app windows. Only these
     # opaque backdrops and guide panels are allowed in evidence captures.
     panels = []
-    for _, _, (x,y,w,h) in scope.layout:
+    for index, (_, _, (x,y,w,h)) in enumerate(scope.layout):
         height = Q.CGDisplayBounds(Q.CGMainDisplayID()).size.height
         mask = A.NSWindowStyleMaskBorderless | A.NSWindowStyleMaskNonactivatingPanel
         panel = GPGuidePanel.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -50,7 +50,7 @@ def canvas(scope):
         panel.setHidesOnDeactivate_(False)
         panel.setIgnoresMouseEvents_(True)
         panel.setHasShadow_(False)
-        panel.setLevel_(A.NSNormalWindowLevel)
+        panel.setLevel_(A.NSPopUpMenuWindowLevel if index else A.NSFloatingWindowLevel)
         panel.setBackgroundColor_(A.NSColor.colorWithSRGBRed_green_blue_alpha_(.046,.093,.15,1))
         panel.orderFrontRegardless()
         panels.append(panel)
@@ -151,16 +151,28 @@ def run(folder,driver,scope,ids,overlay):
         from desktop import contains
         assert any(row[1] in ids and contains(row[3],pos) for row in s.view.rows)
         # Run the actual view-only window, pixel and display checks without AX.
-        receipt = annotate(s,step,lambda:True,same_patch,passive=True)
+        receipt = annotate(s,step,lambda:True,same_patch)
         assert receipt.startswith('Verified'),receipt
         pump()
         p = list(overlay.panels.values())[-1]
         assert p.ignoresMouseEvents() and not p.isKeyWindow() and not p.isMainWindow()
+        target = visual.hit(s.view.rows,pos,display,driver,passive=True)
+        assert target and target[1] in ids and p.level() > target[2] > 0
+        print('Display',display[0],'fixture level',target[2],'arrow panel level',p.level())
         return pos,u,v
 
     for display in scope.layout:
         points.append(mark('show_arrow',display))
     actual = video()
+    # Verify actual WindowServer stacking. An explicit include list can
+    # reorder overlapping panels. Keep this unfiltered frame in memory only.
+    physical = DesktopCapture(driver,scope)
+    for d in windows_for(ids)[0].displays():
+        did = d.displayID()
+        if did in physical.streams:
+            view = SC.SCContentFilter.alloc().initWithDisplay_excludingWindows_(d,[])
+            physical.streams[did] = view, physical.streams[did][1]
+    on_screen = physical.get(show_cursor=False)
     clean = isolated(driver,scope,ids)
     s.screen = clean
     outbound = video()
@@ -172,7 +184,7 @@ def run(folder,driver,scope,ids,overlay):
         assert not mint(tile(detail.detail,scope,pos,detail.crop)).any()
         a.save(folder/f'live-{did}.png')
         b.save(folder/f'panel-{did}.png')
-        errors = [tip(tile(frame,scope,pos)) for frame in (actual,outbound)]
+        errors = [tip(tile(frame,scope,pos)) for frame in (actual,outbound,on_screen)]
         overlap = (mint(a)&mint(b)).sum()/(mint(a)|mint(b)).sum()
         print('Display',did,'target',pos,'overview pixel distances',errors,
               'Detail pixel distances',tip(a),tip(b),'mask overlap',round(overlap,3))

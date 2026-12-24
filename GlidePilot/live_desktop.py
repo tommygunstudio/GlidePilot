@@ -1304,7 +1304,7 @@ class DesktopSource:
                     args=dict(kind='observe')
                     result='Observed shared screen. No mark yet. Locate the target here and place the requested mark.'
                 else:
-                    result=await asyncio.to_thread(annotations.run,self,args,current,same_patch,passive=True)
+                    result=await asyncio.to_thread(annotations.run,self,args,current,same_patch)
                 outcome,reason=outcome_for(result)
                 if current() and kind!=annotations.CLEAR:
                     event=await self.observe_result(args,gen,seq,identity,outcome,result,current)

@@ -208,6 +208,54 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.guide_call('clear_annotations'))['status'],'verified')
         self.assertFalse(self.overlay.panels)
 
+    async def test_first_request_on_floating_menu_and_desktop(self):
+        self.view_only()
+        box = (-900, 30, 900, 650)
+        for layer in (3, 24, 101, -1, None):
+            with self.subTest(layer=layer):
+                rows = () if layer is None else ((123, 21, layer, box),)
+                with patch.object(visual, 'stack', return_value=rows):
+                    await self.guide_call('observe')
+                    reply = await self.guide_call('show_arrow', x=250, y=500)
+                    self.assertEqual(reply['status'], 'verified', reply)
+                    self.assertEqual(self.created[-1][0].pos, (-500, 400))
+        self.assertEqual(len(self.created), 5)
+
+    async def test_desktop_marks_ignore_earlier_ink_and_invisible_windows(self):
+        self.view_only()
+        rows = [dict(kCGWindowOwnerPID=123, kCGWindowNumber=22, kCGWindowAlpha=0,
+                     kCGWindowLayer=101, kCGWindowBounds=dict(X=-900,Y=30,Width=900,Height=650))]
+        with patch.object(self.d,'windows',return_value=rows):
+            await self.guide_call('observe')
+            self.assertEqual((await self.guide_call('show_arrow',x=250,y=500))['status'],'verified')
+            rows.insert(0,dict(rows[0],kCGWindowOwnerPID=self.d.own_pid,
+                               kCGWindowNumber=500,kCGWindowAlpha=1))
+            self.assertEqual(visual.stack(self.d), ())
+            self.assertIsNone(visual.hit((),(-500,400),self.guide.did.layout[0],self.d))
+            self.assertEqual((await self.guide_call('show_circle',x=250,y=500))['status'],'verified')
+        self.assertEqual(len(self.created), 2)
+
+    async def test_popup_dismissed_or_replaced_requires_new_view(self):
+        self.view_only()
+        box = (-900, 30, 900, 650)
+        popup = (123, 21, 101, box)
+        for after in ((), ((123, 22, 101, box),), ((self.d.own_pid, 24, 3, box),)):
+            with patch.object(visual, 'stack', return_value=(popup,)) as stack:
+                await self.guide_call('observe')
+                stack.return_value = after
+                reply = await self.guide_call('show_arrow', x=250, y=500)
+                self.assertEqual(reply['status'], 'blocked')
+        self.assertFalse(self.created)
+
+    async def test_desktop_ink_does_not_require_keyboard_focus(self):
+        self.view_only()
+        with patch.object(visual, 'stack', return_value=()):
+            await self.guide_call('observe')
+            self.d.workspace.frontmostApplication.return_value.processIdentifier.return_value=999
+            reply = await self.guide_call('show_circle', x=250, y=500)
+            self.assertEqual(reply['status'], 'verified')
+        self.assertEqual(len(self.created), 1)
+
     async def test_training_binds_each_mark_to_last_image(self):
         self.view_only()
         result=await self.guide_call('observe')

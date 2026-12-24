@@ -1,4 +1,4 @@
-# GlidePilot 0.11.3 build 79 for macOS
+# GlidePilot 0.11.3 build 80 for macOS
 
 > [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -41,7 +41,7 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
-## Show me where (Mac build 79)
+## Show me where (Mac build 80)
 
 For a lesson, leave **Control my Mac** off and choose **Start sharing · view only**. Turn on **Spoken responses** for narration or switch it off to follow the captions and drawings. Say “Teach me how to export this. Point to the first step and wait for me.” Ask “Did I do that correctly?” when you are ready. For fewer words, ask for an arrow without a label. You can also ask for spoken directions alone.
 
@@ -49,7 +49,7 @@ Use everyday language. “Where is Export?” invites a visual cue. “What does
 
 The learner controls the Mac. View-only Live needs screen recording and microphone access. It works without Accessibility or full control, even if those grants were never enabled. The only tool, `mac_guidance`, can inspect or magnify the shared image, draw and explicitly clear marks. It cannot send input, change focus, record clips, access files or change other apps. This session switch leaves macOS grants and separate MCP access unchanged.
 
-In either Live mode, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. It checks the visible app window and nearby pixels before drawing. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
+In either Live mode, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. GlidePilot can mark visible shared content including floating palettes, popovers, menus, the Dock and desktop. It checks the display layout, surface and nearby pixels before drawing. It cannot see through excluded GlidePilot controls or override macOS capture and window restrictions. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
 
 **When Live sharing ends, GlidePilot clears all annotations in both view-only and control sessions.** During sharing, marks stay at fixed screen positions until you explicitly clear them. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Muting just the microphone leaves marks in place. A separate MCP disconnect also leaves its marks in place. The rendered ink is visible in Live video and observation images, including magnified views and MCP results. GlidePilot keeps the raw capture separate for input checks. Control windows and settings are still excluded. Existing MCP marks can be shared when a new session starts. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
 
@@ -382,7 +382,7 @@ When you start a task, the selected provider receives the target app name, reque
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 79` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 80` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
