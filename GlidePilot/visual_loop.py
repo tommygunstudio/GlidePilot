@@ -1,5 +1,6 @@
 """In-memory visual observations and coordinate input for the live desktop."""
 from __future__ import annotations
+import annotation_image
 import base64
 import io
 import json
@@ -96,6 +97,9 @@ class View:
     targets: tuple = ()
     captured: float = field(default_factory=time.monotonic, compare=False)
 
+    scope: DesktopMap | None = field(default=None, compare=False)
+    layers: tuple = field(default=(), compare=False)
+
     def mapped(self, args):
         if not self.crop or args['kind'] not in POINTERS:
             raise ValueError('No active detail')
@@ -104,15 +108,19 @@ class View:
                     x=min(x+w-1,x+round(args['x']*w/1000)),
                     y=min(y+h-1,y+round(args['y']*h/1000)))
 
-    def render(self):
-        if self.detail is not None:return self.detail
-        if not self.crop:
-            return self.pixels
-        x,y,w,h=self.crop
-        W,H=self.pixels.size
-        return self.pixels.crop((round(x*W/1000),round(y*H/1000),
-                                 round((x+w)*W/1000),round((y+h)*H/1000)))
+    def overview(self):
+        return annotation_image.composite(self.pixels,self.scope,self.layers)
 
+    def render(self, *, raw=False):
+        if self.detail is not None:
+            return self.detail if raw else annotation_image.composite(self.detail,self.scope,self.layers,self.crop)
+        image = self.pixels if raw else self.overview()
+        if not self.crop:
+            return image
+        x,y,w,h=self.crop
+        W,H=image.size
+        return image.crop((round(x*W/1000),round(y*H/1000),
+                           round((x+w)*W/1000),round((y+h)*H/1000)))
 
 def changed_pixels(previous, current):
     a,b=previous.render(),current.render()
@@ -125,7 +133,7 @@ def combined_event(identity, text, view):
     """Keep Detail as the sole active view. Overview is context only."""
     main = image_event(identity, text, view.render(), limit=39000)
     if main:
-        overview = image_event(identity, '', view.pixels, limit=20000)
+        overview = image_event(identity, '', view.overview(), limit=20000)
         if overview:
             content = main['item']['output']
             content.append(dict(type='input_text', text=(
@@ -150,11 +158,12 @@ def selected_crop(scope,args,generation,previous):
 
 def desktop_changed(a,b):
     """A wider view may contain results even when the zoomed field is unchanged."""
-    return a.pixels.size!=b.pixels.size or ImageChops.difference(a.pixels,b.pixels).getbbox() is not None
+    return a.layers != b.layers or a.pixels.size!=b.pixels.size or ImageChops.difference(a.pixels,b.pixels).getbbox() is not None
 
 
 def same_region(a,b):
     # Ignore unrelated changes on other displays when checking a close-up.
+    if a.layers != b.layers:return False
     if (a.generation,a.crop,a.keyboard)!=(b.generation,b.crop,b.keyboard):return False
     x,y=a.render(),b.render()
     return x.size==y.size and ImageChops.difference(x,y).getbbox() is None
@@ -202,7 +211,8 @@ def snapshot(source, args, generation, previous=None, *, focus_window=False, sho
         keyboard=focus(d)
         if focus_window:crop=None
         image,detail=capture()
-    return View(generation,image,rows,keyboard,crop,detail)
+    return View(generation,image,rows,keyboard,crop,detail,
+                scope=source.did,layers=annotation_image.layers)
 
 
 def mouse(source,a,valid,same_patch,ax_context,expected=None):

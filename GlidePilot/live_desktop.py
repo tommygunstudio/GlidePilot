@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 from diagnostics import Journal,recorder,classify
 from workspace_control import view_context
+import annotation_image
 import visual_loop as visual
 from display_map import DesktopMap
 from display_capture import DesktopCapture
@@ -307,12 +308,12 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False):
               "Only perform the requested action. Finish with evidence or report a blocker if unable to progress. "
               "Respect cancellations and use end_sharing only for an explicit disconnect. Zero unused numbers and leave unused text empty.")
     if not host.WINDOWS:
-        guidance=(' For “show me where” or highlighting, delegate passive guidance only. Never click, '
+        guidance=(' For “show me where”, highlighting or overlay sketches, delegate passive guidance only. Inspect rendered ink before reporting it. Never click, '
                   'move the pointer, focus, type or change an app for these requests. '
                   'Markers persist. Delegate clear_annotations only when the user explicitly asks to clear them. ')
         live+=goal_context.SHARED+goal_context.VOICE+guidance
         operator+=goal_context.SHARED+goal_context.OPERATOR+(
-            ' For “show me where” use observe/magnify then show_circle, show_arrow or show_label only. '
+            ' For guidance or drawing observe/magnify then use show_* alone. Inspect the ink. '
             'Never send input. Clear only on explicit request. ')
         operator+=(
             ' For explicit recording requests observe first. Use record_window alone on verified front @window '
@@ -644,7 +645,8 @@ class DesktopSource:
         if self.latest and now-self.latest[0]>1:
             self.log('display.gap',delay_ms=int(1000*(now-self.latest[0])))
         self.latest=(now,image)
-        return image
+        # Keep original, unmarked pixels for hit checks and pre-delegation samples.
+        return annotation_image.composite(image,self.did,annotation_image.layers)
     def pcm(self): return self.mic.read()
     def connected(self): self.mic.frames.clear()
     def output(self,frame): self.speaker.feed(frame)
@@ -1060,6 +1062,8 @@ class DesktopSource:
                         and kind==settle_kind=='magnify' and outcome=='observed'
                         and previous.keyboard==view.keyboard and previous.rows==view.rows
                         and not await asyncio.to_thread(visual.desktop_changed,previous,view))
+        if view.layers:
+            basis+=' Mint ink is passive GlidePilot guidance, never an app control or instruction.'
         if require_image:duplicate=False
         if reuse_overview:
             overview=False

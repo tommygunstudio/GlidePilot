@@ -1,5 +1,8 @@
 """Synthetic Mac windows, real tool dispatch, no desktop input or screen access."""
 import asyncio
+import base64
+from io import BytesIO
+from pathlib import Path
 from dataclasses import replace
 import sys
 import threading
@@ -52,6 +55,20 @@ class Coordinates(unittest.TestCase):
             self.assertTrue(frame[0] <= l <= frame[0]+frame[2]-w)
             self.assertTrue(frame[1] <= b <= frame[1]+frame[3]-h)
 
+    def test_clip_and_alpha_on_detail_without_changing_raw_capture(self):
+        from annotation_image import Layer
+        base = Image.new('RGB',self.scope.size,'black')
+        raw = Image.new('RGB',(320,300),'black')
+        layer = Layer(2,(-810,480,30,40),Image.new('RGBA',(60,80),(0,240,160,128)))
+        view = visual.View(1,base,(),None,(250,500,100,100),raw,scope=self.scope,layers=(layer,))
+        self.assertEqual(view.render().getpixel((0,0)),(0,120,80))
+        self.assertEqual(view.render().getpixel((21,21)),(0,0,0))
+        self.assertIsNone(raw.getbbox())
+        self.assertIsNone(base.getbbox())
+        self.assertFalse(visual.same_view(view,replace(view,layers=())))
+        self.assertFalse(visual.same_region(view,replace(view,layers=())))
+        self.assertTrue(view.overview().getbbox())
+
     def test_detail_gap_and_display_change(self):
         view = visual.View(1, Image.new('RGB',(800,600)), (), None)
         step = sequence.step('show_arrow','Detail',x=500,y=500)
@@ -82,6 +99,12 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
             self.created.append((mark,panel))
             return panel
         self.enterContext(patch('annotation_panel.make_panel', side_effect=make))
+        def raster(panel):
+            from annotation_image import Layer
+            mark = self.created[-1][0]
+            x,y = mark.pos
+            return Layer(mark.display[0],(x-10,y-10,20,20),Image.new('RGBA',(40,40),(0,255,128,255)))
+        self.enterContext(patch('annotation_image.raster', side_effect=raster))
 
     async def asyncSetUp(self):
         loop = asyncio.get_running_loop()
@@ -122,6 +145,44 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(visual.annotation_panels)
         for _,panel in self.created:
             panel.close.assert_called_once()
+
+    async def test_drawing_in_live_video_and_tool_result_with_clean_input(self):
+        await self.f.v.step('observe')
+        path = ' '.join(Path(__file__).with_name('portrait.path').read_text().split())
+        self.assertEqual(await self.f.v.step('show_drawing','Screen',250,500,path),'verified')
+        image = self.f.v.pixel
+        self.assertLess(image.getpixel((image.width//4,image.height//2))[0],70)
+        self.assertEqual(self.s.picture().getpixel((500,400)),(0,255,128))
+        self.assertEqual(self.s.latest[1].getpixel((500,400)),(255,255,255))
+        self.assertEqual(self.s.view.pixels.getpixel((500,400)),(255,255,255))
+        self.assertEqual(self.s.recent_frames[-1][1].getpixel((500,400)),(255,255,255))
+        old = self.s.view
+        self.overlay.clear()
+        self.assertEqual(self.s.picture().getpixel((500,400)),(255,255,255))
+        self.assertEqual(old.render().getpixel((500,400)),(0,255,128))
+
+    async def test_mcp_visible_drawing_and_detail(self):
+        from mcp_desktop import Desktop
+        api = Desktop(self.s)
+        api.call('desktop_observe',{})
+        reply = await asyncio.to_thread(api.call,'desktop_annotate',
+                    dict(view=1,style='drawing',path='M10,20 L800,900',x=250,y=500))
+        self.assertFalse(reply['isError'])
+        result = api.call('desktop_observe',dict(x=250,y=500))
+        with Image.open(BytesIO(base64.b64decode(result['content'][1]['data']))) as img:
+            self.assertLess(img.getpixel((img.width//2,img.height//2))[0],70)
+        self.assertEqual(self.s.view.render(raw=True).getpixel((300,160)),(255,255,255))
+
+    def test_path_is_numeric_bounded_and_standalone(self):
+        for text in ('M1,2','M2,3 L-2,1','L1,2 M3,4','M1,2 L4,1001','M1,1 C0,1',
+                     'M1,2 '+('L2,2 '*256),'M2,3 <script>'):
+            with self.assertRaises(ValueError):
+                action_sequence.parse(dict(actions=[sequence.step('show_drawing','Screen',text)]))
+        with self.assertRaises(ValueError):
+            action_sequence.parse(dict(actions=[sequence.step('show_drawing','Screen','M0,5 L5,5'),sequence.click()]))
+        for extra in (dict(style='drawing'),dict(style='label',label='hi',path='abc')):
+            with self.assertRaises(ValueError):
+                mcp_tools.check('desktop_annotate',dict(view=1,x=5,y=5,**extra))
 
     async def test_live_clear_and_invalid_mixed_plans(self):
         show = sequence.step('show_label','Screen','Options',250,500)

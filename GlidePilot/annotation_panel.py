@@ -1,7 +1,7 @@
 """AppKit rendering for a persistent, noninteractive guide."""
 import AppKit as A
 
-from annotations import placement
+from annotations import placement, strokes
 from panel_recovery import bounds
 
 
@@ -20,6 +20,26 @@ class GPGuideView(A.NSView):
         dx, dy = (1 if x < w/2 else -1), (1 if y < h/2 else -1)
         mint = A.NSColor.colorWithSRGBRed_green_blue_alpha_(.4, .98, .81, 1)
         ink = A.NSColor.colorWithSRGBRed_green_blue_alpha_(.035, .07, .13, .96)
+        if self.kind == 'show_drawing':
+            path = A.NSBezierPath.bezierPath()
+            side = min(w,h)-16
+            def point(u,v):
+                return w/2+(u-500)*side/1000, h/2-(v-500)*side/1000
+            for op,values in self.commands:
+                if op == 'M':
+                    path.moveToPoint_(point(*values))
+                elif op == 'L':
+                    path.lineToPoint_(point(*values))
+                else:
+                    path.curveToPoint_controlPoint1_controlPoint2_(
+                        point(*values[4:]), point(*values[:2]), point(*values[2:4]))
+            path.setLineJoinStyle_(A.NSRoundLineJoinStyle)
+            path.setLineCapStyle_(A.NSRoundLineCapStyle)
+            for color, width in ((ink, 5), (mint, 2.5)):
+                color.setStroke()
+                path.setLineWidth_(width)
+                path.stroke()
+            return
         if self.kind == 'show_arrow':
             path = A.NSBezierPath.bezierPath()
             path.moveToPoint_((x + dx*48, y + dy*48))
@@ -61,7 +81,8 @@ class GPGuideView(A.NSView):
 def make_panel(mark):
     screen = next(s for s in A.NSScreen.screens()
                   if int(s.deviceDescription()['NSScreenNumber']) == mark.display[0])
-    frame, target = placement(mark.display, mark.pos, bounds(screen.frame()))
+    size = (420,420) if mark.kind == 'show_drawing' else (360,240)
+    frame, target = placement(mark.display, mark.pos, bounds(screen.frame()),size)
     mask = A.NSWindowStyleMaskBorderless | A.NSWindowStyleMaskNonactivatingPanel
     panel = GPGuidePanel.alloc().initWithContentRect_styleMask_backing_defer_(
         A.NSMakeRect(*frame), mask, A.NSBackingStoreBuffered, False)
@@ -83,5 +104,8 @@ def make_panel(mark):
                                  A.NSWindowCollectionBehaviorIgnoresCycle)
     view = GPGuideView.alloc().initWithFrame_(A.NSMakeRect(0, 0, *frame[2:]))
     view.target, view.kind, view.label = target, mark.kind, mark.label
+    if mark.kind == 'show_drawing':
+        view.commands = strokes(mark.label)
+        view.label = ''
     panel.setContentView_(view)
     return panel

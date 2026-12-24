@@ -1,4 +1,4 @@
-# GlidePilot 0.11.3 build 76 for macOS
+# GlidePilot 0.11.3 build 77 for macOS
 
 > [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -41,20 +41,24 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
-## Show me where (Mac build 76)
+## Show me where (Mac build 77)
 
 In a Live session with control enabled, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. It checks the visible app window and nearby pixels before drawing. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
 
-Marks stay at **fixed screen positions until you explicitly clear them**. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Marks survive the end of sharing and MCP disconnects while GlidePilot is running. They are kept in memory and excluded from GlidePilot’s observation images. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
+Marks stay at **fixed screen positions until you explicitly clear them**. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Marks survive the end of sharing and MCP disconnects while GlidePilot is running. The rendered ink is visible in Live video and observation images, including magnified views and MCP results. GlidePilot keeps the raw capture separate for input checks. Control windows and settings are still excluded. Existing marks can be shared when a new session starts. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
 
 Say “Clear the annotations” in Live or choose **Session → Clear annotations** in GlidePilot, including when disconnected. This removes all marks. Escape retains its existing session controls.
 
 - Live uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
 - An approved MCP client can call `desktop_observe` then `desktop_annotate` with, for example, `{"view":1,"x":250,"y":500,"style":"arrow","label":"Search"}`. Substitute the actual view ID and target. Coordinates run from 0 to 1000 relative to the returned image. The view must be under 12 seconds old and is consumed by the request. This age check applies only before placing a mark. Styles are `circle`, `arrow` and `label`. Use up to 48 printable characters on one line. Text is optional for circles and arrows. Call `desktop_clear_annotations` with `{}` only when asked.
 
+- To sketch, use Live action `show_drawing` with commands in `text`, or MCP style `drawing` with commands in `path` and no label. A 420-point square centers at the selected point and stays within the display. Use up to 256 space-separated commands and 4096 characters. Start with `Mx,y`, draw straight segments with `Lx,y` and cubic curves with `Cx1,y1,x2,y2,x,y`. Coordinates are integers from 0 to 1000 across the square from top left. For example, `M150,850 L500,150 L850,850 L150,850` draws a triangle.
+
 ### Check the overlay
 
 From this directory, run `python -m unittest discover -s tests -p test_annotations.py` for simulated displays and assistant calls. In a Mac graphical login, run `PYTHONPATH=. python tests/annotation_smoke.py` to render each style offscreen and verify panel flags. Neither check starts GlidePilot.
+
+With two displays and existing screen permission for the test host, run `PYTHONPATH=. python tests/overlay_live.py /path/to/new-folder`. This opt-in check briefly shows passive windows. It tests the local video track and Detail result against independent ScreenCaptureKit panel captures. It saves only the test panels and isolated fixture images and reopens the portrait. It makes no model call, posts no input and does not require the test runner to control other apps.
 
 For manual verification, use an isolated test login with the modified source and a disposable, read-only sample window.
 
@@ -371,7 +375,7 @@ When you start a task, the selected provider receives the target app name, reque
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 76` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 77` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -452,7 +456,7 @@ Speech uses NVIDIA [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet
 Run `GlidePilot.app/Contents/MacOS/GlidePilot --voice-test` for a local test using synthesized speech and simulated desktop targets. It never opens the microphone.
 
 
-- The `point` action moves the mouse to a proposed location without clicking. The screenshot preview marks the proposed location. A persistent native annotation layer and drawing on other apps are not implemented yet.
+- The `point` action moves the mouse to a proposed location without clicking. The screenshot preview marks the proposed location. Use the passive annotation actions in Live for guidance without moving the pointer.
 
 ## Review mode, continuous mode and privacy
 

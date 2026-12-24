@@ -22,8 +22,9 @@ def main():
         sx, sy, sw, sh = bounds(screen.frame())
         box = bounds(Q.CGDisplayBounds(did))
         x, y, w, h = box
-        for kind in SHOW:
-            mark = Mark((did, bool(Q.CGDisplayIsBuiltin(did)), box), (x+w/2, y+h/2), kind, 'Example')
+        for kind in (*SHOW, 'show_drawing'):
+            mark = Mark((did, bool(Q.CGDisplayIsBuiltin(did)), box), (x+w/2, y+h/2), kind,
+                        'M100,100 L900,900' if kind=='show_drawing' else 'Example')
             panel = make_panel(mark)
             try:
                 assert panel.styleMask() & A.NSWindowStyleMaskNonactivatingPanel

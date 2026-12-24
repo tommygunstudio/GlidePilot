@@ -2,7 +2,9 @@
 from dataclasses import dataclass, field
 from concurrent.futures import Future
 from collections.abc import Callable
+import re
 import time
+import annotation_image
 
 from core import Action
 from display_map import DesktopMap, pointer
@@ -10,9 +12,28 @@ import visual_loop as visual
 
 SHOW = ('show_circle', 'show_arrow', 'show_label')
 CLEAR = 'clear_annotations'
-KINDS = (*SHOW, CLEAR)
+KINDS = (*SHOW, 'show_drawing', CLEAR)
 MAX_MARKS = 16
 MAX_AGE = 12
+
+
+def strokes(text):
+    """Small numeric path language. Never pass arbitrary SVG or code to a renderer."""
+    commands = text.split()
+    if not 2 <= len(commands) <= 256 or not commands[0].startswith('M'):
+        raise ValueError
+    result = []
+    for token in commands:
+        op = token[0]
+        values = token[1:].split(',')
+        if len(values) != {'M':2, 'L':2, 'C':6}.get(op):
+            raise ValueError
+        if any(not re.fullmatch(r'[0-9]{1,4}', v) or int(v)>1000 for v in values):
+            raise ValueError
+        result.append((op,tuple(map(int,values))))
+    if not any(op != 'M' for op,_ in result):
+        raise ValueError
+    return tuple(result)
 
 
 def validate(step):
@@ -21,9 +42,11 @@ def validate(step):
     if step['kind'] == CLEAR:
         if step['app'] != 'Frontmost' or step['text'] or step['x'] or step['y']:
             raise ValueError
-    elif (step['app'] not in ('Screen', 'Detail') or len(step['text']) > 48
-          or (step['kind'] == 'show_label' and not step['text'].strip())
-          or not (0 <= step['x'] <= 1000 and 0 <= step['y'] <= 1000)):
+    elif step['app'] not in ('Screen', 'Detail') or not (0 <= step['x'] <= 1000 and 0 <= step['y'] <= 1000):
+        raise ValueError
+    elif step['kind'] == 'show_drawing':
+        strokes(step['text'])
+    elif len(step['text']) > 48 or (step['kind'] == 'show_label' and not step['text'].strip()):
         raise ValueError
 
 
@@ -39,14 +62,14 @@ def location(scope, layout, view, step):
         return display, pos, action
 
 
-def placement(display, pos, frame):
+def placement(display, pos, frame, size=(360,240)):
     """Return panel frame and local target in unscaled, bottom-left AppKit points."""
     left, top, width, height = display[2]
     x, y, w, h = frame
     if (width, height) != (w, h) or w < 240 or h < 200:
         raise ValueError('Screen geometry changed')
     px, py = x + pos[0] - left, y + h - (pos[1] - top)
-    pw, ph = min(w, 360), min(h, 240)
+    pw, ph = min(w, size[0]), min(h, size[1])
     ox = max(x, min(round(px - pw/2), x + w - pw))
     oy = max(y, min(round(py - ph/2), y + h - ph))
     return (ox, oy, pw, ph), (px - ox, py - oy)
@@ -115,6 +138,7 @@ class Overlay:
             panel.close()
         self.panels.clear()
         visual.annotation_panels = frozenset()
+        annotation_image.layers = ()
 
     def apply(self, request):
         if not request.receipt.set_running_or_notify_cancel():
@@ -129,7 +153,7 @@ class Overlay:
                 result = 'Stopped. Annotation limit reached. Ask the user before clearing.'
             else:
                 self.show(request.mark)
-                result = 'Verified annotation shown until explicitly cleared. No input sent. Hidden from observations.'
+                result = 'Verified annotation shown until explicitly cleared. No input sent. Inspect the rendered ink in the returned view.'
         except Exception:
             result = 'Stopped. Could not confirm the annotation request.'
         request.receipt.set_result(result)
@@ -143,7 +167,9 @@ class Overlay:
             panel.orderFrontRegardless()
             if not panel.isVisible():
                 raise RuntimeError('Panel unavailable')
+            layer = annotation_image.raster(panel)
             self.panels[wid] = panel
+            annotation_image.layers = (*annotation_image.layers, layer)
         except Exception:
             visual.annotation_panels = frozenset(self.panels)
             panel.close()

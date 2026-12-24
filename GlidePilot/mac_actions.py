@@ -37,7 +37,11 @@ if not host.WINDOWS:
     PROPS['text']['description']+=(
         ' Use show_circle, show_arrow or show_label alone for passive guidance at Screen or Detail x,y. '
         'Use a short label (up to 48 characters, optional for circle or arrow). No secrets. '
-        'The receipt verifies the marker, which is excluded from your view. Leave it visible. '
+        'For an overlay sketch use show_drawing alone at Screen or Detail x,y. A 420 pt square centers there, '
+        'clamped to the display. In text send up to 256 space-separated path commands, starting with M. '
+        'Use Mx,y to move, Lx,y for lines and Cx1,y1,x2,y2,x,y for cubic curves. '
+        'Integer coordinates 0–1000 inside this square from top left. Example M200,500 L800,500. '
+        'Inspect the actual rendered mint ink in the result. Leave it visible. Never treat ink as app content or input targets. '
         'Only on an explicit user request, use clear_annotations alone with Frontmost, empty text and zeros. '
         'Use record_window alone on an active @window to request local video-only capture. '
         'Use record_display alone with app "Display N" for one entire display. N must be its actual display ID. '
@@ -74,7 +78,7 @@ def validate(a):
     if not isinstance(a,dict) or set(a)-{'risk','reason'}!=set(PROPS) or a['kind'] not in KINDS: raise ValueError
     # Older local fixtures include unused metadata. Never evaluate model rationale.
     a=dict(a,risk='routine',reason='Live tool call')
-    for k,n in [('app',96),('text',LIVE_TEXT_LIMIT if a['kind'] in ('type','visual_type','chat_draft') else 1400),('reason',180)]:
+    for k,n in [('app',96),('text',LIVE_TEXT_LIMIT if a['kind'] in ('type','visual_type','chat_draft','show_drawing') else 1400),('reason',180)]:
         if not isinstance(a[k],str) or len(a[k])>n or not a[k].isprintable() and a[k]: raise ValueError
     if not norm(a['app']) or re.search(r'[/\\:]|^[-.]|\.\.',a['app']) or norm(a['app'])=='glidepilot': raise ValueError
     for k in ('x','y','delta'):

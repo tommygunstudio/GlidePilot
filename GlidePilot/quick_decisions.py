@@ -234,7 +234,7 @@ def reply_preview(source, view, current):
     crop = selected_crop(source.did,dict(kind='magnify',x=u,y=v),view.generation,None)
     a,b,c,d = crop
     W,H = view.pixels.size
-    tile = view.pixels.crop((round(a*W/1000),round(b*H/1000),round((a+c)*W/1000),round((b+d)*H/1000)))
+    tile = view.overview().crop((round(a*W/1000),round(b*H/1000),round((a+c)*W/1000),round((b+d)*H/1000)))
     if current() and chat.bound is bound and chat.same_view(source.driver,view):
         return tile,bound.ref
 
