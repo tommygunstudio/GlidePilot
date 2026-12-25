@@ -646,7 +646,13 @@ class DesktopSource:
             self.claude_prefix=fixed_chars if suffix is not None else None
             session['delegation']={'type':'client'}
             session.pop('triggers',None)
-            session['instructions']+=' Delegate desktop requests to the client once after the complete request. Delegate explicit requests to end sharing even in view-only mode. For a correction, delegate the updated request. Report only confirmed results.'
+            session['instructions']+=(
+                ' Delegate desktop requests to the client once after the complete request. '
+                'Always delegate requests to stop sharing or end and mute, including “Okay, you can end and mute”, even in view-only mode. '
+                'Stopping a task leaves sharing active. Never announce disconnection or muting while connected. '
+                'For a correction, delegate the updated request. Report only confirmed results. '
+                'Do not promise actions or retries. A blocked or finished request is terminal. '
+                'Do not redelegate without fresh user speech. If blocked, explain the blocker once.')
 
         return session
     def project_outcome(self,row):
@@ -1326,7 +1332,8 @@ class DesktopSource:
                     result=await asyncio.to_thread(annotations.run,self,args,current,same_patch)
                 outcome,reason=outcome_for(result)
                 if current() and kind!=annotations.CLEAR:
-                    event=await self.observe_result(args,gen,seq,identity,outcome,result,current)
+                    review=getattr(getattr(c,'claude',None),'review_id',None)==identity
+                    event=await self.observe_result(args,gen,seq,identity,outcome,result,current,require_image=review)
             except RepeatedView:
                 outcome,reason,result='blocked','retry_limit','View unchanged. Stop and ask the learner.'
             except Exception as exc:
@@ -1602,8 +1609,9 @@ class DesktopSource:
                 if current() and self.screen is not None and kind!='session_log' and (not kind.startswith('file_') or kind in ('file_open','file_reveal')):
                     if self.visual:
                         try:
-                            check=(kind in ('observe','magnify') and self.goal and
-                                   hasattr(c,'needs_check') and c.needs_check() is True)
+                            review=getattr(getattr(c,'claude',None),'review_id',None)==item['call_id']
+                            check=review or (kind in ('observe','magnify') and self.goal and
+                                              hasattr(c,'needs_check') and c.needs_check() is True)
                             image_event=await self.observe_result(args,gen,seq,item['call_id'],outcome,result,current,
                                                                   overview=overview,require_image=check)
                         except RepeatedView:

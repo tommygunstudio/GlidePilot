@@ -22,6 +22,7 @@ FIELDS = {
     'backend.message': ('message',),
     'api.error': ('message',),
     'tool.received': ('arguments',),
+    'tool.unsupported': ('requested_tool',),
     'action.result': ('message',),
     'tool.returned': ('output',),
 }

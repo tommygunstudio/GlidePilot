@@ -34,6 +34,10 @@ def correction(raw):
         if len(kinds)>1 and kinds[0]=='observe':
             return 'Use observe alone before input, or act on a current view without a leading observe.'
         for i,kind in enumerate(kinds[:-1]):
+            if kind=='open_url':
+                return 'open_url must be last. Request observe or magnify in a separate call after opening the URL.'
+            if kind=='magnify':
+                return 'Use magnify only at the end of a batch. Inspect its result before sending input.'
             if kind in WITH_LOOK:
                 return 'End after the control or navigation action. Only a final observe or magnify may follow.'
             if kind=='type':

@@ -496,6 +496,121 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
         end=await self.run_plan(step('finish_task',text='Sent'))
         self.assertEqual(end['status'],'blocked')
 
+    async def missing_receipt(self):
+        await self.prepare()
+        def clear(*_):
+            self.map['composer']['AXValue']=''
+            return 0
+        self.ax.AXUIElementPerformAction.side_effect=clear
+        data=await self.run_plan(self.send)
+        self.assertIn('unconfirmed',data['result'])
+
+    async def test_new_draft_independent_of_missing_receipt(self):
+        self.s.model_chat=True
+        await self.missing_receipt()
+        await self.next_request()
+        self.assertIn('unconfirmed',(await self.run_plan(step('chat_check','@1')))['result'])
+        fresh='Please check the latest tests.'
+        data=await self.run_plan(self.check,step('chat_draft','@1',fresh))
+        self.assertEqual(data['status'],'verified',data)
+        self.assertEqual(self.map['composer']['AXValue'],fresh)
+        self.ax.AXUIElementPerformAction.assert_called_once()
+        self.ax.AXUIElementPerformAction.side_effect=self.press
+        self.assertEqual((await self.run_plan(self.send))['status'],'verified')
+        self.assertEqual(self.map['echo']['AXValue'],fresh)
+        self.s.input_activity(time.monotonic(),new_turn=True)
+        self.s.delegated()
+        await self.v.step('observe')
+        for text in (self.text,'  A MESSAGE about the local journal!'):
+            data=await self.run_plan(self.check,step('chat_draft','@1',text))
+            self.assertEqual(data['status'],'blocked',data)
+        self.assertEqual(self.ax.AXUIElementSetAttributeValue.call_count,2)
+        self.assertEqual(self.ax.AXUIElementPerformAction.call_count,2)
+
+    async def test_uncertain_then_fresh_draft_restricted_mode(self):
+        await self.missing_receipt()
+        await self.next_request()
+        data=await self.run_plan(self.check,step('chat_draft','@1','New question'))
+        self.assertEqual(data['status'],'verified',data)
+        self.assertIn('draft only',(await self.run_plan(step('finish_task',text='Sent')))['result'])
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
+    async def test_unconfirmed_same_turn_no_second_draft(self):
+        await self.missing_receipt()
+        data=await self.run_plan(self.check,step('chat_draft','@1','Something else'))
+        self.assertEqual(data['status'],'blocked')
+        self.ax.AXUIElementSetAttributeValue.assert_called_once()
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
+    async def test_recovery_never_overwrites_or_repeats(self):
+        self.s.model_chat=True
+        await self.missing_receipt()
+        for value in ('','Manual draft',None):
+            self.s.input_activity(time.monotonic(),new_turn=True)
+            self.s.delegated()
+            await self.v.step('observe')
+            self.map['composer']['AXValue']=value
+            text=self.text if value=='' else 'A new question'
+            data=await self.run_plan(self.check,step('chat_draft','@1',text))
+            self.assertEqual(data['status'],'blocked',data)
+            self.assertEqual(self.map['composer']['AXValue'],value)
+        self.ax.AXUIElementSetAttributeValue.assert_called_once()
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
+    async def test_unconfirmed_rebind_rechecks_new_editor(self):
+        await self.missing_receipt()
+        await self.next_request()
+        self.map['other']=dict(self.map['composer'])
+        self.map['win']['AXChildren']=['other','send']
+        self.map[('app',100)]['AXFocusedUIElement']='other'
+        self.ax.AXUIElementCopyElementAtPosition.side_effect=lambda *a:(0,'other')
+        self.boxes['other']=self.boxes['composer']
+        data=await self.run_plan(self.check,step('chat_draft','@1','A distinct task'))
+        self.assertEqual(data['status'],'verified',data)
+        self.assertEqual(self.map['other']['AXValue'],'A distinct task')
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
+    async def test_codex_return_clears_without_echo_then_new_request(self):
+        self.s.model_chat=True
+        await self.prepare()
+        q=self.fake_return(False)
+        def deliver(pid,event):
+            if event[1]:self.map['composer']['AXValue']=''
+        q.CGEventPostToPid.side_effect=deliver
+        self.assertIn('unconfirmed',(await self.run_plan(self.send))['result'])
+        await self.next_request()
+        data=await self.run_plan(self.check,step('chat_draft','@1','Another task'))
+        self.assertEqual(data['status'],'verified',data)
+        self.assertEqual(self.map['composer']['AXValue'],'Another task')
+        self.assertEqual(q.CGEventPostToPid.call_count,2)
+        self.ax.AXUIElementPerformAction.assert_not_called()
+
+    async def test_recovery_stops_when_editor_changes_before_write(self):
+        self.s.model_chat=True
+        await self.missing_receipt()
+        await self.next_request()
+        run=self.s.controls.chat.run
+        def race(controls,args,*a,**kw):
+            if args['kind']=='chat_draft':self.map['composer']['AXValue']='Manual edit'
+            return run(controls,args,*a,**kw)
+        with patch.object(self.s.controls.chat,'run',side_effect=race):
+            result=await self.run_plan(self.check,step('chat_draft','@1','New request'))
+        self.assertEqual(result['status'],'blocked',result)
+        self.ax.AXUIElementSetAttributeValue.assert_called_once()
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
+    async def test_missing_receipt_cannot_relax_thread_or_secure_input(self):
+        await self.missing_receipt()
+        await self.next_request()
+        self.map['win']['AXTitle']='Another chat'
+        new=step('chat_draft','@1','New request')
+        self.assertEqual((await self.run_plan(self.check,new))['status'],'blocked')
+        self.map['win']['AXTitle']='GlidePilot'
+        self.secure.return_value=True
+        self.assertEqual((await self.run_plan(self.check,new))['status'],'blocked')
+        self.ax.AXUIElementSetAttributeValue.assert_called_once()
+        self.ax.AXUIElementPerformAction.assert_called_once()
+
     async def test_uncertain_send_does_not_block_unrelated_next_turn(self):
         await self.prepare()
         self.ax.AXUIElementPerformAction.side_effect=lambda *_:1

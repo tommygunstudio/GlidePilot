@@ -323,10 +323,7 @@ class Call:
                     # A quick reply can arrive within the normal fragment window.
                     # Preserve the existing handling of a clause joined by "and".
                     if self.claude:
-                        # An interrupt revokes an active generation immediately. Subsequent
-                        # fragments of the same stop-prefixed request must stay together.
-                        separate=fresh or speaker_changed or (halt and boundary(delta) in ('stop','mute'))
-                        self.source.input_activity(now,halt=halt and separate,new_turn=separate)
+                        self.claude.input_activity(now, delta, speaker_changed)
                     elif goal and speaker_changed and not continuation:
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
@@ -339,8 +336,8 @@ class Call:
                     if self.router:self.router.heard(self.source.input_turn,delta,now,halt)
                     route=getattr(self.source,'quick',None)
                     if route is not None:route.heard(e.get('event_id'),self.source.input_turn,halt,delta)
-                if self.claude and e['delta']:
-                    self.claude.speech(who,e['delta'],halt if who=='input' else False)
+                if self.claude and who=='output' and e['delta']:
+                    self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)
                 if projects is not None and getattr(self.source,'memory',None) is not None:
                     projects.caption(who,e['delta'],self.source.input_turn)

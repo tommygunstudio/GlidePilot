@@ -2,7 +2,7 @@
 
 | Platform | Source in this checkout | Download |
 | --- | --- | --- |
-| Apple Silicon, macOS 14+ | [0.11.3 build 82](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
+| Apple Silicon, macOS 14+ | [0.11.3 build 85](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
 
 The Mac download includes Demo mode, recording, project and task memory, and conversation search.
 
@@ -17,6 +17,18 @@ Imagine you have a note on your laptop and a folder on a second display. You say
 We want to hear from people who rely on voice or alternative input every day. Tell us one task you want to do, what got in the way and how you would know it worked. A short description in your own words is enough. No code or recordings required.
 
 Good places to start include keyboard and VoiceOver access to **End & mute**, handling natural pauses without losing a task, and checking that an edit took effect across different display sizes. See [contribution ideas and test instructions](CONTRIBUTING.md).
+
+## What’s new in Mac build 85
+
+After a chat send that GlidePilot could not confirm, a later spoken request can prepare a different message in a verified empty composer. The earlier delivery stays unconfirmed. The new draft has its own readback and separate send step.
+
+## What’s new in Mac build 84
+
+[OpenAI + Claude](GlidePilot/README.md#action-ai-on-mac) understands “Okay, you can end and mute.” Stopping a task leaves sharing active. Repeated requests for the same spoken turn receive a single quiet reminder without replaying actions. Claude can correct an unavailable tool before acting and gets a final read-only check at the step limit.
+
+## What’s new in Mac build 83
+
+[OpenAI + Claude](GlidePilot/README.md#action-ai-on-mac) keeps split speech together, including negations. Repeated delegations stay quiet. If input may have been sent before a late word arrives, Claude checks a fresh view without action tools. “Stop sharing my screen” and “Stop screen sharing” can end view-only sharing.
 
 ## What’s new in Mac build 82
 

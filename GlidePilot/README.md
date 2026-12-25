@@ -1,4 +1,4 @@
-# GlidePilot 0.11.3 build 82 for macOS
+# GlidePilot 0.11.3 build 85 for macOS
 
 > [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -10,11 +10,11 @@ Choose **OpenAI only** or **OpenAI + Claude** on the muted home screen. The same
 - **OpenAI + Claude** shows both masked fields and offers Haiku 5.5, Sonnet 5.6 (initial choice) and Opus 5.6. Enter an Anthropic API key. The selected model handles control or view-only drawings. Auto and Quick decisions are inactive. A failure stops the request without switching providers or replaying uncertain input.
 - Choose a model here, on the home panel or in **Session → Intelligence model**. Change providers between sessions. Each retains its last model. Only the provider and model are saved in the provider preference. See [Saved API keys](#saved-api-keys-on-mac) for Keychain options.
 
-When Live delegates a request to Claude, Anthropic receives the latest transcript, recent speech, a fresh screen image, display layout and tool results. Control requests can include custom instructions, file results, up to three related task summaries when enabled and project or conversation lookups. Treat all shared material as potentially private. Each delegation starts fresh. Screenshots from other delegations are excluded. Within a request GlidePilot asks for [short-term prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) across steps. Savings depend on the task and cache hits. The [Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation) worker uses existing Mac checks and permits at most 16 model steps over 90 seconds.
+When Live delegates a request to Claude, Anthropic receives the latest transcript, recent speech, a fresh screen image, display layout and tool results. Control requests can include custom instructions, file results, up to three related task summaries when enabled and project or conversation lookups. Treat all shared material as potentially private. Each delegation starts fresh. Screenshots from other delegations are excluded. Within a request GlidePilot asks for [short-term prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) across steps. Savings depend on the task and cache hits. The [Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation) worker uses existing Mac checks and permits up to 24 model steps and one final read-only check within 90 seconds. Longer requests can cost more. A rejected tool or an unfulfilled promise can receive one correction within that budget before any action runs. With detailed logging on, a rejected tool’s identifier is recorded without its arguments. Repeated delegation signals for the same speech cannot replay completed work.
 
-OpenAI and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) bill separately. The session shows estimates for both accounts and applies the optional $2 alert to the total. An interrupted stream contributes the usage received so far. The final charge can be higher than the partial estimate. Check both dashboards for actual charges.
+OpenAI and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) bill separately. The session shows estimates for both accounts and applies the optional $2 alert to the total. On interruption, GlidePilot immediately revokes action access and waits up to one second for final usage on an open stream. If unavailable, it counts the usage received so far and marks the estimate partial. The final charge can be higher than the partial estimate. Check both dashboards for actual charges.
 
-In mixed mode GlidePilot waits for about a second of quiet before starting a delegated request. Try “Stop recording” to end a clip or “Stop sharing” to disconnect. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
+In mixed mode GlidePilot waits for about a second of quiet before starting a delegated request. An unfinished phrase can wait up to 2.55 seconds. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
 
 For a view-only check, leave **Control my Mac** off, enable **Spoken responses** and ask “Show me the Save button with an arrow.” Confirm the annotation points to the right window without a click or focus change. Ask to clear the drawing, repeat on the second display and choose **End & mute**. Ending sharing clears drawings.
 
@@ -222,6 +222,8 @@ Before starting a session, choose **Session → Let the model edit and send chat
 
 In direct mode the model may also use the structured chat tools below for text readback. When a structured send cannot identify a unique Send button, it can use Return once in the focused editor. A previous matching message is reported separately. The app records the selected method in the local journal. A direct click or key event confirms only input delivery. Check for the outgoing message.
 
+If a structured send clears the composer but GlidePilot cannot see the outgoing message, delivery remains unconfirmed. A later spoken request can pair a named thread check with a different draft. GlidePilot verifies the active thread and empty composer again and reads back the new text before a separate send. A late confirmation belongs only to the original request. During this session, structured drafting blocks the same unresolved message under that thread title, even with changes to capitalization, spacing or punctuation. This check does not cover manual input, direct clicks or paraphrases.
+
 A named Codex draft can focus the same window, check the conversation and stage text in one action call. GlidePilot checks the title macOS reports for that process and window against Accessibility. A generic app label can be resolved using the window title. Conflicting named titles stop the transaction. The diagnostic event records which source matched without adding title text. Detailed action logging can still include the requested title and message.
 
 With direct mode off, Live with **Control my Mac** enabled checks the active Codex or ChatGPT window, conversation title and focused message field before drafting. It can check and draft in one call. Sending requires a separate step that checks the thread and exact draft again. If macOS cannot identify the thread, editor or Send button, GlidePilot stops. It does not fall back to global typing or Return.
@@ -365,7 +367,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 82` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 85` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 

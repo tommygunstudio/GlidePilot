@@ -1,6 +1,7 @@
 """Mac Live chat transactions and optional model-directed editing and submission."""
 from collections import deque
 from dataclasses import dataclass
+import hashlib
 import re
 import unicodedata
 import chat_editor
@@ -14,7 +15,9 @@ from workspace_control import foreground_frame
 KINDS = ('chat_check', 'chat_draft', 'chat_send')
 ROUTE = ('Stopped. Use chat_check on the intended @window with its exact thread title and '
          'focused composer, then chat_draft and a separate chat_send. No raw chat input.')
-UNKNOWN = 'Stopped. Send unconfirmed. Inspect the same thread with chat_check. Never resend.'
+UNKNOWN = ('Stopped. Send unconfirmed. Inspect the same thread with chat_check. Never resend. '
+           'Only a distinct new user request can pair named chat_check and a different chat_draft '
+           'in an empty composer. This cannot confirm the earlier delivery.')
 SEND = {'send', 'send message', 'send prompt', 'submit prompt', 'send now'}
 
 
@@ -29,6 +32,14 @@ def chat_app(d, pid, name=''):
 def title(value):
     text=unicodedata.normalize('NFC',' '.join(value.split())) if isinstance(value,str) else ''
     return re.sub(r'\s+[-–—|] (ChatGPT|Codex)$','',text,flags=re.I).casefold()
+
+
+def message_key(name,text):
+    # Remember only a fingerprint for this session. Dictation may change
+    # whitespace, casing or punctuation between repeated requests.
+    normalized=unicodedata.normalize('NFKC',text).casefold()
+    words=' '.join(re.findall(r'\w+',normalized))
+    return name,hashlib.sha256((words or normalized.strip()).encode()).digest()
 
 
 def nodes(ax, root, valid, budget=.32):
@@ -157,6 +168,7 @@ class Bound:
     confirmed:bool=False
     codex_keys:bool=False
     marker:str=''
+    empty_only:bool=False
 
 
 class Chat:
@@ -170,6 +182,7 @@ class Chat:
         self.last_click=None
         self.focus_misses=[]
         self.review_turn=None
+        self.unconfirmed_messages=set()
 
     def same_view(self,d,view):
         b=self.bound
@@ -207,7 +220,7 @@ class Chat:
         b=self.bound
         return bool(b and b.pid==pid and b.draft and not b.confirmed)
 
-    def run(self,controls,args,cancel,valid,*,local_point=None):
+    def run(self,controls,args,cancel,valid,*,local_point=None,paired_draft=None):
         from mac_actions import matches
         from visual_entry import secure_input
         s=controls.s
@@ -317,7 +330,27 @@ class Chat:
         if kind=='chat_check':
             if b.attempted and not b.confirmed:
                 self.pending_turn=s.input_turn
-                return self.receipt(b,ax,current,cancel)
+                result=self.receipt(b,ax,current,cancel)
+                # A late receipt belongs exclusively to the previous send.
+                # A read-only check, same-turn retry or duplicate text must
+                # never rearm the old transaction or enable another write.
+                if (b.confirmed or b.turn==s.input_turn or not args['text'] or not paired_draft
+                        or message_key(name,paired_draft) in self.unconfirmed_messages or not current()):
+                    return result
+                # Revalidate the pinned editor or bind its replacement in
+                # the same verified thread. Never use a stale point.
+                if not args.get('x') and not args.get('y') and focused():
+                    field=b.field
+                else:
+                    field,reason=chat_editor.bind(s,w,win,args,current,cancel,clicked=clicked)
+                    if reason:return blocked(reason)
+                if chat_editor.value(ax,field)!='' or not current():
+                    return UNKNOWN
+                self.bound=Bound(w.pid,w.wid,w.ref,win,token,name,field,s.input_turn,empty_only=True)
+                self.reply_point=None
+                self.failures-=1
+                s.log('chat.rebind',generation=s.generation,reason='delivery_unknown')
+                return 'Verified thread and composer. Previous delivery remains unconfirmed. Empty field only.'
             if not b.confirmed and not focused():
                 if not direct or not args['text'] or last_error not in ('editor_changed','missing_field','wrong_role'):
                     return blocked(last_error)
@@ -342,7 +375,8 @@ class Chat:
         if kind=='chat_draft':
             # Reserve the attempt before writing. Only a previous *verified*
             # draft can yield to a different, freshly checked spoken request.
-            if b.attempted:return blocked('send_locked')
+            if b.attempted or message_key(b.name,args['text']) in self.unconfirmed_messages:
+                return blocked('send_locked')
             if self.review_turn==s.input_turn:return blocked('review_locked')
             if b.draft:
                 if not b.verified:return blocked('write_uncertain')
@@ -356,6 +390,7 @@ class Chat:
                     return 'Verified exact draft already present. No rewrite. Not sent. Inspect before chat_send.'
                 s.log('chat.draft',state='distinct',generation=s.generation)
             existing,state=chat_editor.read_editor(ax,b.field)
+            if b.empty_only and existing!='':return blocked('replacement_changed')
             codex=chat_editor.codex(d,w.pid)
             # An exact previous draft at offset zero is still real content.
             insert_only=bool(existing and existing!=b.draft and codex and chat_editor.ambiguous_hint(ax,b.field,existing))
@@ -432,6 +467,7 @@ class Chat:
                     self.failures-=1
                     b.verified=True
                     b.send_turn=b.turn
+                    self.pending_turn=None
                     s.log('chat.draft',state='verified',generation=s.generation)
                     return 'Verified exact draft in the same thread. Not sent. Inspect before chat_send.'
             return blocked(last_error or 'draft_mismatch')
@@ -458,6 +494,7 @@ class Chat:
         if not focused():return blocked(last_error)
         if chat_editor.editor_text(ax,b,b.draft)!=b.draft or not valid():return blocked('draft_mismatch')
         b.attempted=True
+        self.unconfirmed_messages.add(message_key(b.name,b.draft))
         method='send_button' if button else 'return_key'
         s.log('input.sending',kind=kind,target=method)
         if button:
@@ -473,6 +510,7 @@ class Chat:
             if (chat_editor.editor_text(ax,b,'')=='' and echo(ax,b.win,b.field,b.draft,current)
                     and current()):
                 b.confirmed=True
+                self.unconfirmed_messages.discard(message_key(b.name,b.draft))
                 b.draft=''
                 self.pending_turn=None
                 self.failures-=1
