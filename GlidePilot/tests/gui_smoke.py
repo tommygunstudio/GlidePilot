@@ -81,7 +81,7 @@ def run():
         assert Probe().picture().size==(960,540)
         import tempfile, diagnostics, conversation_recall
         with tempfile.TemporaryDirectory() as tmp, patch.object(diagnostics,'DIRECTORY',Path(tmp)), \
-             patch('live_cost.ALERT_FILE',Path(tmp)/'alert'), patch('stream_panel.CHAT_SWITCH',Path(tmp)/'chat'), patch('conversation_recall.SWITCH',Path(tmp)/'search'),patch('task_memory.SWITCH',Path(tmp)/'remember'), patch('task_memory.FILE',Path(tmp)/'tasks.json'), patch('quick_decisions.DISABLED',Path(tmp)/'quick.txt'), patch('log_details.PREFERENCE',Path(tmp)/'detail.txt'), patch('reply_audio.PREFERENCE',Path(tmp)/'speech.txt'), patch('action_models.PREFERENCE',Path(tmp)/'model.txt'), patch.object(StreamPanel,"devices"), patch("stream_panel.timer_preference",return_value=5) as pref, patch("live_probe.run") as probe:
+             patch('live_cost.ALERT_FILE',Path(tmp)/'alert'), patch('stream_panel.CHAT_SWITCH',Path(tmp)/'chat'), patch('conversation_recall.SWITCH',Path(tmp)/'search'),patch('task_memory.SWITCH',Path(tmp)/'remember'), patch('task_memory.FILE',Path(tmp)/'tasks.json'), patch('quick_decisions.DISABLED',Path(tmp)/'quick.txt'), patch('log_details.PREFERENCE',Path(tmp)/'detail.txt'), patch('reply_audio.PREFERENCE',Path(tmp)/'speech.txt'), patch('action_provider.FILE',Path(tmp)/'provider.json'),patch('action_models.PREFERENCE',Path(tmp)/'model.txt'), patch.object(StreamPanel,"devices"), patch("stream_panel.timer_preference",return_value=5) as pref, patch("live_probe.run") as probe:
             app.open_stream()
             app.stream.win.attributes("-alpha",0.0)
             root.update()
@@ -262,7 +262,10 @@ def run():
                 print('Memory review, independent switch, retention and clear confirmation passed')
             assert panel.detail_switch.winfo_ismapped()
             assert panel.logstate.winfo_reqheight()<=panel.logstate.winfo_height()
-            assert panel.advanced.winfo_y()+panel.advanced.winfo_height()<=panel.settings.winfo_height()
+            if quick_decisions.host.WINDOWS:
+                assert panel.advanced.winfo_y()+panel.advanced.winfo_height()<=panel.settings.winfo_height()
+            else:
+                assert not hasattr(panel,'advanced')
             panel.detail_switch.invoke()
             assert not panel.detailed.get() and not log_details.enabled()
             panel.detail_switch.invoke()
@@ -305,6 +308,35 @@ def run():
                 assert expected in panel.billing['text']
                 if not quick_decisions.host.WINDOWS:assert panel.model_buttons[model].style=='start'
             panel.model_menu.invoke(action_models.LABELS[action_models.ASTRA])
+            if not quick_decisions.host.WINDOWS:
+                import action_provider as provider
+                ai=panel.provider
+                root.update()
+                assert panel.settings.winfo_width()>=796 and not ai.key.winfo_ismapped()
+                assert ai.only.winfo_ismapped() and not ai.test.winfo_ismapped()
+                assert ai.key['show'] and panel.key['show']
+                ai.providers[1].invoke()
+                root.update()
+                assert ai.key.winfo_ismapped() and not ai.only.winfo_ismapped()
+                assert panel.privacy.winfo_reqwidth()<=350
+                assert panel.session_menu.entrycget(quick_decisions.MENU,'state')=='disabled'
+                panel.model_menu.invoke('Haiku 5.5')
+                assert provider.load()==(True,provider.HAIKU)
+                assert panel.backend.get()==provider.HAIKU and 'Haiku' in panel.billing['text']
+                ai.key.delete(0,'end')
+                panel.start(False)
+                assert panel.page is panel.settings and panel.stop is None
+                assert 'Anthropic' in ai.note['text']
+                panel.stop=__import__('threading').Event()
+                ai.select(False)
+                panel.choose_model(provider.OPUS)
+                assert panel.backend.get()==provider.HAIKU and provider.load()==(True,provider.HAIKU)
+                panel.stop=None
+                ai.select(False)
+                assert panel.backend.get()==action_models.ASTRA
+                assert provider.load()==(False,provider.HAIKU)
+                assert ai.info.winfo_reqheight()<=ai.info.winfo_height()
+                print('Two-column settings, masked keys, provider persistence and Live lock passed')
             print('Saved intelligence choices and menu synchronization passed')
             panel.time_menu.invoke('No time limit')
             assert panel.minutes.get()==0
@@ -312,6 +344,18 @@ def run():
             root.update()
             assert panel.home.winfo_ismapped()
             if not quick_decisions.host.WINDOWS:
+                ai=panel.provider
+                assert all(b.winfo_ismapped() for b in ai.home_modes)
+                assert [b.text for b in ai.home_modes]==['OpenAI only','OpenAI + Claude']
+                ai.home_modes[1].invoke()
+                assert ai.claude and panel.backend.get()==provider.HAIKU
+                ai.home_modes[0].invoke()
+                assert not ai.claude and panel.backend.get()==action_models.ASTRA
+                ai.key.insert(0,'a')
+                with patch('threading.Thread.start') as start:
+                    ai.probe()
+                    start.assert_not_called()
+                root.update()
                 assert tuple(panel.model_buttons)==action_models.MENU_CHOICES
                 import live_cost,local_flags
                 assert not panel.spend_alert.get()
@@ -336,8 +380,13 @@ def run():
                 assert 'Terra guidance' in panel.billing['text']
                 print('Muted panel Auto, Terra, Sol and Astra buttons, spending alert, layout and persistence passed')
             app.stream.key.delete(0,'end')
-            app.stream.probe.invoke()
+            with patch.object(diagnostics, 'Journal', wraps=diagnostics.Journal) as journal:
+                app.stream.probe.invoke()
             assert 'no_key' in app.stream.log.path.read_text()
+            if not quick_decisions.host.WINDOWS:
+                # log.end purges secrets, so check what was passed at creation.
+                assert journal.call_args.kwargs['secret']==''
+                ai.key.delete(0,'end')
             probe.assert_not_called()
             app.stream.key.insert(0,"fixture")
             app.stream.probe.invoke()
@@ -566,13 +615,30 @@ def run():
                 wait(lambda:panel.stop is None)
             panel.previous()
             root.update()
-            assert app.stream is None and app.compact_panel.winfo_ismapped()
-            app.open_stream()
+            if quick_decisions.host.WINDOWS:
+                assert app.stream is None and app.compact_panel.winfo_ismapped()
+                app.open_stream()
+            else:
+                assert app.stream is panel and not app.compact_panel.winfo_ismapped()
             root.update()
             assert app.stream.win is root and not app.compact_panel.winfo_ismapped()
             assert app.stream.detail_switch.on and app.stream.log_badge['text']
             assert app.stream.speech_switch.on and app.stream.stop is None
             app.stream.close()
+            if not quick_decisions.host.WINDOWS:
+                from app import LivePilot
+                with patch.object(Pilot,'_build',side_effect=AssertionError):
+                    shell=LivePilot(root)
+                    root.update()
+                    assert not hasattr(shell,'compact_panel') and not hasattr(shell,'body')
+                    assert shell.stream.home.winfo_ismapped()
+                    shell.stream.preferences()
+                    shell.stream.escape()
+                    root.update()
+                    assert shell.stream.home.winfo_ismapped()
+                    shell.stream.close()
+                    root.after_cancel(shell.poll_id)
+                print("Mac launch, Settings and Escape stay in Live without legacy dashboards")
             print("Single-window navigation, direct actions and emergency stop passed")
             print("Stream UI, offline probe and muted default passed")
     finally:

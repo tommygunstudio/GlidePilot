@@ -128,7 +128,7 @@ class Call:
         self.channel=None
         self.deadline=0
         self.active_since=None
-        self.router=self.estimate=None
+        self.router=self.estimate=self.claude=None
         self.closed_turn=None
         self.extra_delegations={}
         self.finish_notices=set()
@@ -166,6 +166,11 @@ class Call:
         self.stop.set()
 
     def send(self,obj):
+        if self.claude and obj.get('type','').startswith('response.'):
+            item=obj.get('item',{})
+            if obj['type']=='response.item.create' and item.get('type')=='function_call_output':
+                self.claude.receive(item)
+            return
         if self.channel.readyState=='open':
             self.channel.send(json.dumps(obj))
         else:
@@ -178,7 +183,7 @@ class Call:
                 or not self.ready or not self.delegation_id or not turn):
             return
         self.closed_turn=turn
-        if not self.steer_finish:return
+        if not self.steer_finish or self.claude:return
         event_id='gp_finished_'+str(generation)
         self.finish_notices.add(event_id)
         self.log('delegation.finished',generation=generation)
@@ -200,9 +205,10 @@ class Call:
         self.pending_after=len(self.source.calls)
         self.warned_completion=False
         self.status_followup=False
+        self.log('outcome.pending',generation=self.pending_notice)
+        if self.claude:return  # the client worker checks the same flag locally
         event_id='gp_pending_'+str(self.pending_notice)
         self.finish_notices.add(event_id)
-        self.log('outcome.pending',generation=self.pending_notice)
         self.send(dict(type='session.thinking.append',delegation_id=None,event_id=event_id,
                        content='Pending operation. Do not claim completion without a fresh read-only '
                                'status check and explicit final evidence. Never repeat the operation. '
@@ -258,6 +264,7 @@ class Call:
                 self.report('closed',True)
                 return
             if self.stop.is_set(): return
+            if self.claude and self.claude.notice(e):return
             if self.finish_notices and kind in ('session.thinking.appended','error'):
                 err=e.get('error') or {}
                 key=err.get('client_event_id') or e.get('client_event_id')
@@ -297,7 +304,8 @@ class Call:
                     now=time.monotonic()
                     last=getattr(self.source,'last_input',None)
                     goal=getattr(self.source,'goal',None)
-                    if last is None or now-last>=1.25 or (goal and speaker_changed):
+                    fresh=bool(self.claude and self.claude.claimed==self.source.input_turn)
+                    if fresh or last is None or now-last>=1.25 or (goal and speaker_changed):
                         self.input_tail=''
                     delta=e['delta']
                     self.input_tail=(self.input_tail+delta)[-120:]
@@ -314,7 +322,9 @@ class Call:
                     continuation=bool(re.match(r'^\s*(and|then|also|with|into|to)\b',delta,re.I))
                     # A quick reply can arrive within the normal fragment window.
                     # Preserve the existing handling of a clause joined by "and".
-                    if goal and speaker_changed and not continuation:
+                    if self.claude:
+                        self.claude.input_activity(now, delta, speaker_changed)
+                    elif goal and speaker_changed and not continuation:
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
                         self.source.input_activity(now,halt=halt,continuation=continuation)
@@ -326,6 +336,8 @@ class Call:
                     if self.router:self.router.heard(self.source.input_turn,delta,now,halt)
                     route=getattr(self.source,'quick',None)
                     if route is not None:route.heard(e.get('event_id'),self.source.input_turn,halt,delta)
+                if self.claude and who=='output' and e['delta']:
+                    self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)
                 if projects is not None and getattr(self.source,'memory',None) is not None:
                     projects.caption(who,e['delta'],self.source.input_turn)
@@ -359,16 +371,20 @@ class Call:
                 meta=e.get('delegation') or {}
                 # Decision events are advisory. They do not replace the active
                 # Responses worker or invalidate its pending tool calls.
-                if meta.get('target','responses')!='responses':
+                if not isinstance(meta,dict) or meta.get('target','responses')!=('client' if self.claude else 'responses'):
                     self.log('delegation.ignored')
                     return
                 delegation=meta.get('id')
+                if self.claude and (not isinstance(delegation,str) or not delegation):return
                 if delegation:
                     if delegation in self.seen_delegations:return
                     self.seen_delegations[delegation]=len(self.seen_delegations)+1
                     # The service can initiate another delegation after a
                     # completed task. Keep the existing owner and its final
                     # answer. A new user turn is always eligible immediately.
+                    if self.claude:
+                        self.claude.start(delegation)
+                        return
                     ended=self.ended_turn()
                     if ended is not None:
                         self.extra_delegations[delegation]=ended
@@ -391,6 +407,9 @@ class Call:
                 self.log('delegation.created',generation=getattr(self.source,'generation',0),
                          last_input_ms=int((time.monotonic()-last)*1000) if last is not None else None)
             elif self.ready and kind=='response.event':
+                if self.claude:
+                    self.log('delegation.ignored')
+                    return
                 # A late event can have a previously unseen response ID. Never
                 # attach a superseded worker's first tool call to the new task.
                 owner=e.get('delegation_id')
@@ -441,6 +460,14 @@ class Call:
             self.steer_finish=bool(options and getattr(self.source,'goal',None))
             if options and getattr(self.source,'auto_route',False) is True:
                 self.router=Router(self)
+        if isinstance(getattr(self.source,'claude_options',None),dict):
+            from claude_worker import ClaudeWorker
+            s=self.source
+            self.claude=ClaudeWorker(self,s.claude_options,s.claude_model,s.claude_key,s.claude_prefix)
+            self.estimate=Estimate(self.log,s.spend_alert)
+            self.estimate.claude_units=0
+            self.steer_finish=bool(s.goal and s.actions)
+            self.log('model.selected',provider='anthropic',target=s.claude_model.split('-')[1])
         if options:
             self.log('model.selected',target=action_models.short_name(options.get('model')).lower())
         try:
@@ -526,11 +553,13 @@ class Call:
                 await asyncio.sleep(.04)
         finally:
             self.stop.set()
-            if self.active_since is not None: self.report_clock(time.monotonic())
+            ended_at=time.monotonic()
+            if self.active_since is not None and not self.claude:self.report_clock(ended_at)
             tasks=list(self.work)
             self.log('session.ending',pending=len(tasks),pending_tools=len(getattr(self.source,'pending',{})),input_chars=self.chars['input'],output_chars=self.chars['output'],**self.count)
             for task in tasks: task.cancel()
             if tasks: await asyncio.gather(*tasks,return_exceptions=True)
+            if self.active_since is not None and self.claude:self.report_clock(ended_at)
             try:
                 self.source.close()
                 if not self.closed and self.ready and ch.readyState=='open':

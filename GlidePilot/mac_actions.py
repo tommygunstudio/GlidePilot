@@ -280,7 +280,7 @@ class Controls:
     def run(self,args,cancel,deadline):
         return self.run_step(args,cancel,deadline,lambda:True)
 
-    def run_step(self,args,cancel,deadline,guard,*,keyboard_anchor=None):
+    def run_step(self,args,cancel,deadline,guard,*,keyboard_anchor=None,paired_draft=None):
         s=self.s
         d=s.driver
         if isinstance(args,dict) and str(args.get('kind','')).startswith('file_'):
@@ -320,7 +320,7 @@ class Controls:
                 if not valid() or s.generation!=gen or fresh.keyboard!=anchor or visual.focus(d)!=anchor:
                     return 'Focus changed. No draft prepared.'
                 s.view=fresh
-            result=self.run_step(check,cancel,deadline,guard)
+            result=self.run_step(check,cancel,deadline,guard,paired_draft=draft['text'])
             if result.startswith('Verified outgoing message'):
                 return 'Stopped. Confirmed the previous outgoing message only. No new draft prepared.'
             if not result.startswith('Verified thread and composer.'):return result
@@ -349,7 +349,7 @@ class Controls:
             if isinstance(s.record,Journal):return s.record.summary()+' '+self.access_summary()
             return 'Stopped. No active local GlidePilot journal.'
         if args['kind'] in chat_route.KINDS:
-            return self.chat.run(self,args,cancel,valid)
+            return self.chat.run(self,args,cancel,valid,paired_draft=paired_draft)
         if args['kind']=='visual_type':
             from visual_entry import enter_text
             return enter_text(s,args,a,valid,same_patch,ax_context)

@@ -52,7 +52,7 @@ reviews approved cancelled duplicate last_input_ms duration_ms delay_ms no_tools
 response_items response_calls had_speech active_turn has_key attempted remaining_ms
 source_ready matched listening'''.split())
 COUNTERS.update({'detail','size_bytes'})
-TAGS.update({'visual','magnify','task_blocked','stop_task','file_wait_download','download_pending','download_missing'})
+TAGS.update({'unsupported','visual','magnify','task_blocked','stop_task','file_wait_download','download_pending','download_missing'})
 COUNTERS.add('audio_code')
 EVENTS.update({'model.selected','speaker.error','speaker.open','speaker.closed','speaker.setting','log.detail'})
 EVENTS.update(log_details.FIELDS)
@@ -60,7 +60,7 @@ COUNTERS.update({'detailed','enabled','first_ms'})
 TAGS.update({'progress','result','speaker_error','status','assistant','error'})
 SOURCES.update({'reply_audio','visual_entry','mac_keys'})
 TAGS.update({'middle_click','visual_type'})
-TAGS.update({'astra','terra','sol','luna','custom'})
+TAGS.update({'astra','terra','sol','luna','custom','haiku','sonnet','opus','anthropic','openai'})
 SOURCES.update({'keyboard_sequence','navigation','local_navigation'})
 EVENTS.update({'keyboard.sequence','sequence.step','initial.view','controls.enable'})
 SOURCES.update({'action_sequence','chat_route'})
@@ -105,6 +105,7 @@ TAGS.update({'direct','corroborated','consensus'})
 EVENTS.update({'visual.combined','delegation.finished','delegation.redundant','delegation.notice_error','visual.hover'})
 EVENTS.update({'route.local','navigation.wait','navigation.timeout','cost.context'})
 COUNTERS.update({'instruction_chars','tool_chars','history_chars','project_chars'})
+EVENTS.update({'delegation.waiting','delegation.interrupted','delegation.no_speech','delegation.halted','cost.partial'})
 EVENTS.update({'visual.overlap','cost.restart','delegation.review'})
 EVENTS.update({'chat.local_focus','outcome.pending','outcome.rechecked','outcome.unconfirmed',
                'navigation.first_delta','navigation.tool_ready'})
@@ -253,7 +254,7 @@ class Journal:
                     values={**classify(exc),**values}
                 for k,v in values.items():
                     if k in COUNTERS and type(v) in (bool,int): row[k]=v
-                    if k in ('mode','reason','tool','kind','state','target','stage','code','result','track'):
+                    if k in ('provider','mode','reason','tool','kind','state','target','stage','code','result','track'):
                         if k=='target' and v=='menu bar': v='menubar'
                         row[k]=v if type(v)==str and v in TAGS else 'unknown'
                 if self.detailed:

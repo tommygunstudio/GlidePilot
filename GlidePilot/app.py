@@ -684,11 +684,83 @@ class Pilot:
         diagnostics.current("log.end")
         self.root.destroy()
 
+class LivePilot:
+    """Mac application window. The historical dashboard is not constructed."""
+    def __init__(self, root):
+        from stream_panel import StreamPanel
+        from pilot_ui import WIDTH, HEIGHT
+        self.root = root
+        self.overlay = Overlay()
+        self.top = tk.BooleanVar(value=True)
+        self.mac = self.stream = None
+        self.last_escape = 0
+        self.escape_held = False
+        self.escape_error = False
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.bind("<Escape>", lambda event: self.stream.escape() if self.stream else None)
+        root.attributes("-topmost", True)
+        root.createcommand('::tk::mac::ReopenApplication', lambda *args: root.after_idle(self.reopen))
+        self.stream = StreamPanel(self)
+        root.geometry(f"{WIDTH}x{HEIGHT}+{max(10,root.winfo_screenwidth()-WIDTH-40)}+65")
+        self.poll_id = root.after(40, self.escape_poll)
+
+    def mac_driver(self):
+        if self.mac is None:
+            self.mac = host.driver()
+        return self.mac
+
+    def reopen(self):
+        grab = self.root.grab_current()
+        if grab:
+            grab.winfo_toplevel().lift()
+        elif self.stream:
+            self.stream.restore_controls('dock')
+
+    def escape_poll(self):
+        if self.mac is not None and self.stream:
+            try:
+                held = self.mac.escape_down()
+                if held and not self.escape_held:
+                    now = time.monotonic()
+                    if now-self.last_escape < 1:
+                        self.stream.end()
+                        self.last_escape = 0
+                    else:
+                        self.last_escape = now
+                self.escape_held = held
+                self.escape_error = False
+            except Exception as exc:
+                if not self.escape_error:
+                    diagnostics.current('ui.exception', exc=exc)
+                    self.escape_error = True
+        self.poll_id = self.root.after(40, self.escape_poll)
+
+    def close(self):
+        self.root.after_cancel(self.poll_id)
+        if self.stream:
+            self.stream.close()
+        self.overlay.clear()
+        diagnostics.current('log.end')
+        self.root.destroy()
+
+
 def main(check_chatgpt=False,select_chatgpt=True):
     host.startup()
     root=tk.Tk(className="GlidePilot")
     root.withdraw()
     diagnostics.install(root,diagnostics.Journal("app"))
+    if not host.WINDOWS and not check_chatgpt:
+        try:
+            app = LivePilot(root)
+        except Exception as exc:
+            diagnostics.current('ui.exception', exc=exc)
+            messagebox.showerror('GlidePilot', 'Could not open Live. Check the local diagnostics log.')
+            root.destroy()
+            return
+        root.deiconify()
+        root.mainloop()
+        return
     app=Pilot(root)
     if check_chatgpt or select_chatgpt:
         app.route.set(CHATGPT_ROUTE)

@@ -3,6 +3,7 @@ import asyncio, os, queue, threading, tkinter as tk
 from live_api import Call, LiveError, DEFAULT_LIMIT, clock_text, video_cost
 from live_desktop import DesktopSource, displays, refresh_audio, action_model
 import action_models
+import action_provider
 import live_cost
 import quick_decisions
 import local_flags
@@ -68,10 +69,11 @@ class StreamPanel:
         self.notice=''
         self.problem=False
         root=self.win=pilot.root
-        self.was_compact=pilot.compact
-        self.geometry=root.geometry()
-        for widget in (pilot.header,pilot.toolbar,pilot.speech.bar,pilot.body,pilot.compact_panel):
-            widget.pack_forget()
+        if hasattr(pilot, 'compact_panel'):
+            self.was_compact=pilot.compact
+            self.geometry=root.geometry()
+            for widget in (pilot.header,pilot.toolbar,pilot.speech.bar,pilot.body,pilot.compact_panel):
+                widget.pack_forget()
         root.title('GlidePilot')
         root.minsize(WIDTH,HEIGHT)
         root.resizable(False,False)
@@ -82,9 +84,11 @@ class StreamPanel:
         self.page=None
         self.header(self.home)
         self.header(self.live,live=True)
+        self.provider=None
         self.backend=tk.StringVar(value=action_model())
-        self.wave=Wave(self.home,height=87 if host.WINDOWS else 48)
-        self.wave.place(x=PAD,y=65 if host.WINDOWS else 56)
+        if host.WINDOWS:
+            self.wave=Wave(self.home,height=87)
+            self.wave.place(x=PAD,y=65)
         self.idle=label(self.home,'Muted',24,LIGHT,True,'center')
         self.idle.place(x=PAD,y=146 if host.WINDOWS else 103,width=INNER,height=32)
         self.stats=label(self.home,'',12,MUTED,align='center',wraplength=INNER)
@@ -93,11 +97,7 @@ class StreamPanel:
         if not host.WINDOWS:
             self.intelligence_label=label(self.home,'Control AI',13,LIGHT,True)
             self.intelligence_label.place(x=PAD,y=176,width=90,height=35)
-            for i,model in enumerate(action_models.MENU_CHOICES):
-                button=Button(self.home,action_models.short_name(model),lambda m=model:self.choose_model(m),
-                              61,35,style='secondary')
-                button.place(x=PAD+94+i*65,y=176)
-                self.model_buttons[model]=button
+
 
         devices=tk.Canvas(self.home,bg=BG,highlightthickness=0,bd=0)
         devices.place(x=PAD,y=223,width=INNER,height=202)
@@ -221,6 +221,10 @@ class StreamPanel:
             self.spend_alert=tk.BooleanVar(value=local_flags.enabled(live_cost.ALERT_FILE))
             self.session_menu.add_checkbutton(label=live_cost.ALERT_MENU,variable=self.spend_alert,
                                               command=self.apply_spend_alert)
+        if not host.WINDOWS:
+            from action_panel import ActionPanel
+            self.provider=ActionPanel(self)
+            self.render_memory()
         self.session_menu.add_command(label='Mute microphone',command=self.toggle_mic,state='disabled')
         self.mute_index=self.session_menu.index('end')
         self.session_menu.add_command(label='All displays included',state='disabled')
@@ -279,6 +283,10 @@ class StreamPanel:
         self.key=tk.Entry(p,show='•',font=font(14),relief='flat',bg=PANEL,fg=LIGHT,insertbackground=MINT,
                           highlightthickness=1,highlightbackground=LINE,highlightcolor=MINT)
         self.key.place(x=PAD,y=85,width=INNER,height=35)
+        if not host.WINDOWS:
+            self.key.configure(exportselection=False)
+            Button(p,'Manage saved key',lambda:self.provider.manage(False),154,27,
+                   style='quiet').place(x=PAD+196,y=56)
         if os.getenv('OPENAI_API_KEY'): self.key.insert(0,os.environ['OPENAI_API_KEY'])
         self.key_note=label(p,'Open GlidePilot Start to load your saved key.',12,MUTED)
         self.key.bind('<KeyRelease>',lambda e:self.key_note.configure(text='Key entered for this session.' if self.key.get() else 'Enter your OpenAI project API key.',fg=MUTED))
@@ -298,7 +306,7 @@ class StreamPanel:
             x+=width+6
         self.time_note=label(p,'',12,MUTED)
         self.time_note.place(x=PAD,y=280,width=INNER)
-        self.personalize=Button(p,'Custom instructions',self.edit_preferences,INNER if host.WINDOWS else 206,tail='next')
+        self.personalize=Button(p,'Custom instructions' if host.WINDOWS else 'Instructions',self.edit_preferences,INNER if host.WINDOWS else 206,tail='next')
         if not host.WINDOWS:
             self.memory_button=Button(p,'Memory',self.review_memory,134,style='secondary')
             self.memory_button.place(x=PAD+216,y=302)
@@ -321,8 +329,10 @@ class StreamPanel:
             self.mcp_switch.place(x=PAD,y=453)
             label(p,'Any app running as you can control this Mac.',11,WARN).place(
                 x=PAD,y=487,width=INNER,height=16)
-        self.advanced=Button(p,'ChatGPT and local voice',self.previous,tail='next')
-        self.advanced.place(x=PAD,y=503)
+            Button(p,'Done',lambda:self.switch(self.home),INNER,36,style='secondary').place(x=PAD,y=508)
+        else:
+            self.advanced=Button(p,'ChatGPT and local voice',self.previous,tail='next')
+            self.advanced.place(x=PAD,y=503)
 
     def memory_page(self):
         p=self.history
@@ -332,7 +342,7 @@ class StreamPanel:
         self.memory_switch.place(x=PAD,y=67)
         self.search_switch=Button(p,conversation_recall.MENU,self.toggle_search,tail='switch')
         self.search_switch.place(x=PAD,y=114)
-        self.memory_note=label(p,'Live shares up to 50 notes with OpenAI. Search also shares matching excerpts from detailed logs on request. Both require task memory.',
+        self.memory_note=label(p,'OpenAI gets up to 50 notes. Claude can get matching notes when selected. Search shares requested log excerpts with the action provider.',
                                12,MUTED,wraplength=INNER)
         self.memory_note.place(x=PAD,y=160,width=INNER,height=62)
         self.memory_status=label(p,'',12,MINT,True)
@@ -356,7 +366,8 @@ class StreamPanel:
         self.memory_switch.effect(on=on)
         self.search_switch.effect(on=self.search_history.get())
         self.memory_button.effect(text='Memory '+('on' if on else 'off'))
-        self.privacy.configure(text='OpenAI gets screens, speech, files, prefs and memory.' if on else
+        self.privacy.configure(text='OpenAI + Anthropic get screen data and context.' if self.provider and self.provider.claude else
+                               'OpenAI gets screens, speech, files, prefs and memory.' if on else
                                'OpenAI gets screens, speech, file results and prefs.')
 
     def toggle_search(self):
@@ -434,7 +445,7 @@ class StreamPanel:
         field.bind('<<Modified>>',self.update_count)
         self.count=label(p,'',12,MUTED)
         self.count.place(x=PAD,y=362,width=INNER)
-        label(p,'Saved locally. Shared with OpenAI every Live session. Leave out passwords and API keys.',
+        label(p,'Live shares these with OpenAI and your control model. Leave out passwords and API keys.',
               12,MUTED,wraplength=INNER).place(x=PAD,y=387,width=INNER,height=38)
         self.save_button=Button(p,'Save',self.save_preferences,174,44,style='start')
         self.save_button.place(x=PAD+176,y=437)
@@ -486,7 +497,8 @@ class StreamPanel:
             return
         self.cancel_preferences()
         self.notice_text('Custom instructions saved.' if text.strip() else 'Custom instructions cleared.')
-        self.personalize.effect(text='Custom instructions  ·  Saved' if text.strip() else 'Custom instructions')
+        title='Custom instructions' if host.WINDOWS else 'Instructions'
+        self.personalize.effect(text=title+'  ·  Saved' if text.strip() else title)
 
 
     def live_page(self):
@@ -760,6 +772,14 @@ class StreamPanel:
         if self.projects_page is not None and self.page is self.projects_page.frame:
             self.projects_page.hide()
         if self.page: self.page.place_forget()
+        if self.provider and (page is self.settings or self.page is self.settings):
+            self.win.geometry(f'{WIDTH*2 if page is self.settings else WIDTH}x{HEIGHT}')
+            self.win.update_idletasks()
+            if self.win.winfo_ismapped():
+                import panel_recovery as recovery
+                window=recovery.controls()
+                _,origin=recovery.placement(recovery.bounds(window.frame()),recovery.displays())
+                window.setFrameOrigin_(origin)
         self.page=page
         page.place(x=0,y=0,relwidth=1,relheight=1)
         page.focus_set()
@@ -774,12 +794,14 @@ class StreamPanel:
             for item in (live_cost.ALERT_MENU,task_memory.MENU,conversation_recall.MENU,'Review task memory'):
                 self.session_menu.entryconfigure(item,state='disabled' if self.stop or page is self.editor else 'normal')
             self.session_menu.entryconfigure(CHAT_MENU,state='disabled' if self.stop is not None else 'normal')
-            self.session_menu.entryconfigure(quick_decisions.MENU,state='disabled' if self.stop is not None else 'normal')
+            self.session_menu.entryconfigure(quick_decisions.MENU,state='disabled' if self.stop is not None or (self.provider and self.provider.claude) else 'normal')
         self.session_menu.entryconfigure('Spoken responses',state='normal' if self.can_toggle_spoken() else 'disabled')
         self.session_menu.entryconfigure('Detailed local logs',state='disabled' if self.stop and self.testing else 'normal')
         if page is self.home: self.hint()
         if page is self.settings:
-            self.permission.effect(text='Microphone privacy settings' if host.WINDOWS else 'Microphone access enabled' if not self.permission_needed() else 'Allow microphone')
+            if self.provider and self.provider.invalid:
+                self.provider.status('Select a provider to repair the saved choice.',True)
+            self.permission.effect(text='Microphone privacy settings' if host.WINDOWS else 'Microphone enabled' if not self.permission_needed() else 'Allow microphone')
     def start_agent(self, *, auto=False):
         if host.WINDOWS or self.stop or self.agent or self.typing_cancel:return
         if self.page is not (self.settings if auto else self.home):return
@@ -810,7 +832,7 @@ class StreamPanel:
         if self.page is self.editor:return
         if not self.stop: self.switch(self.settings if self.page is self.home else self.home)
     def previous(self):
-        if self.stop: return
+        if not host.WINDOWS or self.stop:return
         self.close()
         if not self.p.compact:
             self.p.toggle_compact()
@@ -867,7 +889,11 @@ class StreamPanel:
         if self.stop is not None:return
         if model is not None:self.backend.set(model)
         model=self.backend.get()
+        if self.provider and self.provider.claude:
+            if model in action_provider.MODELS:self.provider.select(True,model)
+            return
         if model in action_models.MENU_CHOICES:
+            if self.provider:self.provider.openai=model
             try:action_models.save(model)
             except OSError:
                 self.notice_text('Model selected for this session only. Could not save the preference.',True)
@@ -885,6 +911,9 @@ class StreamPanel:
             button.effect(style='start' if value==selected else 'secondary')
         model=action_models.short_name(selected) if host.WINDOWS else action_models.LABELS.get(selected,'Custom')
         extras=model+' and tools' if host.WINDOWS or self.actions.get() else 'Terra guidance'
+        if self.provider:
+            self.provider.paint()
+            if self.provider.claude:extras='Claude '+action_provider.MODELS[selected].split()[0]
         self.billing.configure(text=f'{TIME_OPTIONS[minutes]} · {rate} + {extras}',fg=MUTED if minutes else WARN)
 
     def set_limit(self,minutes):
@@ -1034,11 +1063,14 @@ class StreamPanel:
             self.cost.configure(text='$0.00' if self.local else '≈$0.00')
             mode='Live control' if self.actions.get() else 'View only'
             if not host.WINDOWS and not self.actions.get():mode='View only · Terra guidance'
+            if self.provider and self.provider.claude and not self.actions.get():
+                mode='View only · OpenAI + '+action_provider.MODELS[self.backend.get()].split()[0]
             if self.local: mode='On-device only'
             detail=('Generated media only' if self.testing else mode+' · '+TIME_OPTIONS[self.minutes.get()])
             if not self.local and not self.testing and self.actions.get():
                 self.live_detail=detail
-                detail+=' · '+action_models.short_name(self.backend.get())
+                detail+=' · '+('Claude '+action_provider.MODELS[self.backend.get()].split()[0]
+                               if self.provider and self.provider.claude else action_models.short_name(self.backend.get()))
             self.details.configure(text=detail)
             self.render_spoken()
             self.render_detail()
@@ -1110,9 +1142,25 @@ class StreamPanel:
             return
         self.local=local
         key='' if local else self.key.get().strip()
+        claude=self.provider and self.provider.claude and not (test or local)
+        if self.provider and self.provider.invalid and not (test or local):
+            self.provider.open()
+            return
+        anthropic_key=self.provider.key.get().strip() if self.provider else ''
+        if claude and not action_provider.valid(anthropic_key):
+            self.provider.open()
+            self.provider.status('Enter your Anthropic API key to use Claude.',True)
+            self.provider.key.focus_set()
+            return
+        if key.startswith('sk-ant-'):
+            self.switch(self.settings)
+            self.key_note.configure(text='Enter the OpenAI key here, not the Anthropic key.',fg=WARN)
+            self.key.focus_set()
+            return
+        secrets=(key,anthropic_key) if action_provider.valid(anthropic_key) else key
         log=self.log=diagnostics.Journal('local' if local else 'probe' if test else 'stream',
-            control=self.actions.get(),test=test,detailed=self.detailed.get(),secret=key)
-        self.logs.effect(text='Show logs  ·  '+log.id)
+            control=self.actions.get(),test=test,detailed=self.detailed.get(),secret=secrets)
+        self.logs.effect(text='Show logs  ·  '+log.id if host.WINDOWS else 'Show logs')
         def reject(reason):
             log('preflight.blocked',reason=reason)
             log('log.end',state='blocked')
@@ -1185,13 +1233,16 @@ class StreamPanel:
                     self.source.speaker.enable(self.spoken.get())
                     log('speaker.setting',enabled=self.spoken.get())
                 self.source.action_model=self.backend.get()
+                if claude:
+                    self.source.claude_key=anthropic_key
+                    self.source.claude_model=self.provider.model
                 if not host.WINDOWS:
                     self.source.use_quick=self.quick.get() and not local
                     self.source.spend_alert=self.spend_alert.get()
                 self.source.custom_instructions=preferences
                 self.source.memory=memory
                 if memory is not None and local_flags.enabled(project_memory.SWITCH):
-                    self.source.projects=project_memory.Projects(report,key,
+                    self.source.projects=project_memory.Projects(report,secrets,
                         writable=not local_flags.enabled(project_memory.PAUSED))
                 self.source.search_history=bool(memory and actions and self.search_history.get())
                 if actions and not host.WINDOWS and not local:
@@ -1252,6 +1303,10 @@ class StreamPanel:
                 self.notice_text('Local log unavailable. Check disk space.',True)
         while not self.events.empty():
             k,v=self.events.get()
+            if k=='claude_test':
+                self.provider.testing=False
+                self.provider.test.configure(state='normal')
+                self.provider.status(*v)
             if k=='annotation':self.p.overlay.apply(v)
             if k=='typing_result':
                 token,message=v
@@ -1260,7 +1315,7 @@ class StreamPanel:
                     self.notice_text(message.removeprefix('Focus check stopped. '),not message.startswith('Verified'))
             if k=='mic_grant':
                 diagnostics.current('permission.mic',approved=v)
-                msg='Microphone access enabled' if v else 'Enable Microphone in Privacy & Security.'
+                msg='Microphone enabled' if v else 'Enable Microphone in Privacy & Security.'
                 self.permission.effect(text=msg if v else 'Allow microphone')
                 self.notice_text(msg,not v)
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
@@ -1283,6 +1338,9 @@ class StreamPanel:
                     prefix='Partial' if counts['partial'] else 'Est.'
                     note=prefix+' Live + reported models · Tools and Decisions extra'
                     if counts['alert']:note='$2 alert · '+prefix+' total · Tools and Decisions extra'
+                    if 'claude' in counts:
+                        prefix='$2 alert' if counts['alert'] else prefix
+                        note=f"{prefix} · OpenAI ${counts['openai']:.2f} · Claude ${counts['claude']:.3f}"
                     self.fees.configure(text=note,fg=WARN if counts['alert'] else MUTED)
                 elif not self.local:
                     self.cost.configure(text='≈'+video_cost(counts.get('video_seconds',0)))
@@ -1344,6 +1402,7 @@ class StreamPanel:
         self.win.configure(menu=self.old_menu or '')
         self.menu.destroy()
         self.frame.destroy()
+        if not host.WINDOWS:return
         self.win.resizable(True,True)
         if self.was_compact:
             self.win.minsize(455,210)

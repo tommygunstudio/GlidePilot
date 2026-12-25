@@ -1,6 +1,24 @@
-# GlidePilot 0.11.3 build 80 for macOS
+# GlidePilot 0.11.3 build 85 for macOS
 
-> [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 85 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+
+[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/v0.11.3-build85) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt)
+
+## Action AI on Mac
+
+Choose **OpenAI only** or **OpenAI + Claude** on the muted home screen. The same switch is in **Settings → Action AI**. Select **Done** or press Escape to return home. The old compact and expanded snapshot dashboards are retired. OpenAI handles Live voice and video of all shared displays. Its API key is required even if Claude handles the actions. **Test API** and **Test Claude** are paid tests using generated media.
+
+- **OpenAI only** is the default. Live uses just the OpenAI key. Claude’s key field and paid test stay hidden. Switching modes keeps your saved keys. Auto, Terra, Sol and Astra remain available for control. View-only drawings use Terra.
+- **OpenAI + Claude** shows both masked fields and offers Haiku 5.5, Sonnet 5.6 (initial choice) and Opus 5.6. Enter an Anthropic API key. The selected model handles control or view-only drawings. Auto and Quick decisions are inactive. A failure stops the request without switching providers or replaying uncertain input.
+- Choose a model here, on the home panel or in **Session → Intelligence model**. Change providers between sessions. Each retains its last model. Only the provider and model are saved in the provider preference. See [Saved API keys](#saved-api-keys-on-mac) for Keychain options.
+
+When Live delegates a request to Claude, Anthropic receives the latest transcript, recent speech, a fresh screen image, display layout and tool results. Control requests can include custom instructions, file results, up to three related task summaries when enabled and project or conversation lookups. Treat all shared material as potentially private. Each delegation starts fresh. Screenshots from other delegations are excluded. Within a request GlidePilot asks for [short-term prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) across steps. Savings depend on the task and cache hits. The [Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation) worker uses existing Mac checks and permits up to 24 model steps and one final read-only check within 90 seconds. Longer requests can cost more. A rejected tool or an unfulfilled promise can receive one correction within that budget before any action runs. With detailed logging on, a rejected tool’s identifier is recorded without its arguments. Repeated delegation signals for the same speech cannot replay completed work.
+
+OpenAI and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) bill separately. The session shows estimates for both accounts and applies the optional $2 alert to the total. On interruption, GlidePilot immediately revokes action access and waits up to one second for final usage on an open stream. If unavailable, it counts the usage received so far and marks the estimate partial. The final charge can be higher than the partial estimate. Check both dashboards for actual charges.
+
+In mixed mode GlidePilot waits for about a second of quiet before starting a delegated request. An unfinished phrase can wait up to 2.55 seconds. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
+
+For a view-only check, leave **Control my Mac** off, enable **Spoken responses** and ask “Show me the Save button with an arrow.” Confirm the annotation points to the right window without a click or focus change. Ask to clear the drawing, repeat on the second display and choose **End & mute**. Ending sharing clears drawings.
 
 ## Local MCP server for Mac
 
@@ -41,7 +59,7 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
-## Show me where (Mac build 80)
+## Show me where
 
 For a lesson, leave **Control my Mac** off and choose **Start sharing · view only**. Turn on **Spoken responses** for narration or switch it off to follow the captions and drawings. Say “Teach me how to export this. Point to the first step and wait for me.” Ask “Did I do that correctly?” when you are ready. For fewer words, ask for an arrow without a label. You can also ask for spoken directions alone.
 
@@ -98,7 +116,7 @@ With task memory on, a new model-written goal summary is also saved as a plan fo
 
 ## Custom instructions
 
-Before starting a session, open **Settings → Custom instructions** or **Session → Custom instructions**. Use plain language, such as “Use my calendar app for reminders.” Choose **Save** or press ⌘S. Save an empty field to remove the instructions. Escape cancels edits.
+Before starting a session, open **Settings → Instructions** or **Session → Custom instructions**. Use plain language, such as “Use my calendar app for reminders.” Choose **Save** or press ⌘S. Save an empty field to remove the instructions. Escape cancels edits.
 
 GlidePilot stores up to 3,000 characters in a plain text file readable by your macOS account at `~/Library/Application Support/GlidePilot/custom-instructions.txt`. Keep secrets out of it. Each new Live session sends the full text to OpenAI, including in view-only mode. With Mac control enabled, the action model receives it too. These preferences help interpret requests. You can override them by speaking. The app excludes the text from diagnostic logs, Test API and Local Navigation.
 
@@ -120,13 +138,13 @@ Use one complete phrase at a time. Keep the intended window in front while speak
 
 New speech interrupts a local run at speech onset. Recognition uses complete English phrases. A gap in the audio discards the phrase. Check the result if input was already in progress. **End & mute** and Escape with the panel focused stop locally even if speech recognition fails. For other requests, end the session and choose **Start sharing**. Unrecognized phrases never trigger an automatic cloud handoff.
 
-Local navigation needs the optional English weights under `speech_model/`. A source checkout missing the weights also checks the standard installed GlidePilot bundle in Applications, using only model data matching the repository's SHA-256 manifest and token file. Live sharing still works without these weights. In the older ChatGPT screenshot workflow, exact single navigation requests can also skip model planning. Existing review, target checks and recapture still apply.
+Local navigation needs the optional English weights under `speech_model/`. A source checkout missing the weights also checks the standard installed GlidePilot bundle in Applications, using only model data matching the repository's SHA-256 manifest and token file. Live sharing still works without these weights.
 
 ## Live Mac control
 
 Open **GlidePilot Start.app** to load the saved key. It starts muted. Choose your microphone, enable **Control my Mac** for actions and select **Start sharing**. With GlidePilot in front, Shift–Command–A toggles control and Shift–Command–Return starts sharing. **End & mute** disconnects the stream. Escape works when the panel has focus. While muted the app cannot hear you.
 
-During a paid session GPT-Live-1.2 receives the microphone and video of every active display, including private material that is visible on those screens. Its delegated OpenAI action model receives screen images and window geometry. Nearby speech can trigger actions in any app without a local confirmation prompt. **Settings → Test API** uses synthetic media and simulated controls. It still makes a paid call.
+During a paid session GPT-Live-1.2 receives the microphone and video of every active display, including private material that is visible on those screens. Your selected action model receives screen images and window geometry. Nearby speech can trigger actions in any app without a local confirmation prompt. **Settings → Test API** uses synthetic media and simulated controls. It still makes a paid call.
 
 ### Spoken responses
 
@@ -134,9 +152,9 @@ Turn **Spoken responses** on or off before sharing or during a Live session. Wit
 
 Switching off discards queued speech. Microphone input, captions, desktop control and billing continue unchanged. **End & mute** stops both sharing and playback. If your output device fails, reconnect it and use **Output unavailable · Retry**. Test API and Local Navigation stay silent.
 
-### Live action model
+### OpenAI Live action model
 
-Before starting a session, choose **Auto**, **Terra**, **Sol** or **Astra** under **Control AI** on the main panel or use **Session → Intelligence model**. A fixed selection applies throughout the next Live control session. The available choices are [GPT-6.1 Terra, GPT-6.2 Sol and GPT-6.3 Astra](https://developers.openai.com/api/docs/models). Astra is the default. The choice is saved locally for the next launch. The three models use low reasoning effort, with no request for priority billing. View-only sessions use a separate Terra worker with a small guidance tool. Live is instructed to answer ordinary questions directly. Guidance can add model charges to the Live session. It skips Quick decisions and automatic model upgrades. The control model preference stays unchanged. Project availability varies. The voice model remains GPT-Live-1.2. [Compare current API rates](https://developers.openai.com/api/docs/pricing).
+With OpenAI selected, choose **Auto**, **Terra**, **Sol** or **Astra** under **Control AI** on the main panel or use **Session → Intelligence model**. A fixed selection applies throughout the next Live control session. The available choices are [GPT-6.1 Terra, GPT-6.2 Sol and GPT-6.3 Astra](https://developers.openai.com/api/docs/models). Astra is the default. The choice is saved locally for the next launch. The three models use low reasoning effort, with no request for priority billing. View-only sessions use a separate Terra worker with a small guidance tool. Live is instructed to answer ordinary questions directly. Guidance can add model charges to the Live session. It skips Quick decisions and automatic model upgrades. The control model preference stays unchanged. Project availability varies. The voice model remains GPT-Live-1.2. [Compare current API rates](https://developers.openai.com/api/docs/pricing).
 
 **Auto** starts with Terra for routine actions. English speech cues on this Mac suggest Sol for multi-step requests and Astra for complex work. Terra can correct a first malformed action or review a refreshed screen without switching. Further problems or a first-response stall can move Terra to Sol, then Sol to Astra. Switching models never repeats an action. Auto waits for more speech before switching on weak or unfinished cues. Focus mismatches get one local window recheck. Ambiguity still blocks input. Auto releases a temporary upgrade after verification or repeated navigation progress. Task completion or an explicit task stop resets Auto to Terra. A blocker, retry limit or worker timeout preserves the current route for follow-up speech. A complex request can still use Astra directly. The router has no extra model call. Diagnostics include approximate context sizes in characters for action instructions, history, project notes and tools. History and project notes are included in the instruction count. These counts cannot identify which tokens the service cached. It sends only the model setting using [Live session updates](https://developers.openai.com/api/docs/guides/live-delegation). The panel shows the acknowledged selection. Work already underway can use the previous model. Short confirmations generally retain the current model. A short routine request or the word “and” alone no longer promotes a request to Sol. Explicit sequences, multiple operations and tasks such as drafting or reviewing can still select Sol. The router can misclassify a task. Choose a fixed model before sharing when you want predictable behavior.
 
@@ -206,6 +224,8 @@ Before starting a session, choose **Session → Let the model edit and send chat
 
 In direct mode the model may also use the structured chat tools below for text readback. When a structured send cannot identify a unique Send button, it can use Return once in the focused editor. A previous matching message is reported separately. The app records the selected method in the local journal. A direct click or key event confirms only input delivery. Check for the outgoing message.
 
+If a structured send clears the composer but GlidePilot cannot see the outgoing message, delivery remains unconfirmed. A later spoken request can pair a named thread check with a different draft. GlidePilot verifies the active thread and empty composer again and reads back the new text before a separate send. A late confirmation belongs only to the original request. During this session, structured drafting blocks the same unresolved message under that thread title, even with changes to capitalization, spacing or punctuation. This check does not cover manual input, direct clicks or paraphrases.
+
 A named Codex draft can focus the same window, check the conversation and stage text in one action call. GlidePilot checks the title macOS reports for that process and window against Accessibility. A generic app label can be resolved using the window title. Conflicting named titles stop the transaction. The diagnostic event records which source matched without adding title text. Detailed action logging can still include the requested title and message.
 
 With direct mode off, Live with **Control my Mac** enabled checks the active Codex or ChatGPT window, conversation title and focused message field before drafting. It can check and draft in one call. Sending requires a separate step that checks the thread and exact draft again. If macOS cannot identify the thread, editor or Send button, GlidePilot stops. It does not fall back to global typing or Return.
@@ -250,7 +270,7 @@ Standard logs include step categories and timing without key contents or field v
 
 The Live model still authorizes actions through structured calls. Captions cannot directly issue input. The action model can use `navigate` for one to four explicit steps such as `page down,page down` in a single front window. It can also use `scroll_run` for up to 12 repetitions at a checked location. Each scroll remains limited to six lines in either direction. The three pace settings add 120, 280 or 550 ms between steps. Focus, display, target, permissions, remaining time and cancellation are checked during the sequence. Partial effects are possible. A blocked step ends the sequence. The model gets the final view and must check the result before claiming success.
 
-Live can inspect visible macOS Accessibility controls, activate a uniquely identified control, or enter and verify a search query. This can send visible labels, roles, states and positions to OpenAI. The search tool checks the field and compares the entered value locally before pressing Return. Ambiguous or unavailable controls still have the visual workflow. Do not retry uncertain effects blindly.
+Live can inspect visible macOS Accessibility controls, activate a uniquely identified control, or enter and verify a search query. This can send visible labels, roles, states and positions to the selected action provider. The search tool checks the field and compares the entered value locally before pressing Return. Ambiguous or unavailable controls still have the visual workflow. Do not retry uncertain effects blindly.
 
 After a verified window focus or app activation, GlidePilot can send the focused region. Observe returns to the full desktop. An identical repeat observation can use a text reference to the previous image after fresh capture and exact comparison of images, focus, crop and window stack. Input checks still use local pixels. Keyboard and verified operations avoid an extra settling delay. Other operations can proceed to a fresh capture when a new video frame arrives, with a bounded wait. Audio requests lower latency on the first attempt and uses conservative buffering for recovery.
 
@@ -272,7 +292,7 @@ If a microphone fails to open, GlidePilot refreshes the device list and retries 
 
 Speak normally. Live interprets your request and its action model chooses where to click or type. It can inspect a close-up without changing the window or choosing a screen. The model can keep the same close-up through a series of edits. It receives the refreshed region and the number of pixels that changed. The pointer check captures its comparison image at the same scale as the selected view. A click in a background window may activate it first. The model checks the next image for the result. A hidden control, protected field, changed target or missing permission can still prevent an action.
 
-During Mac control, desktop tool results can include fresh compressed screenshots or details from both shared displays. These go to OpenAI as additional image input and can increase API charges. GlidePilot keeps this image processing in memory and excludes pixels from every log. Detailed local logs can include captions and typed text. Tool output may contain private information. A model can still misread text, target the wrong item or report an incorrect result.
+During Mac control, desktop tool results can include fresh compressed screenshots or details from both shared displays. These go to the selected action provider as additional image input and can increase API charges. GlidePilot keeps this image processing in memory and excludes pixels from every log. Detailed local logs can include captions and typed text. Tool output may contain private information. A model can still misread text, target the wrong item or report an incorrect result.
 
 ### Task recovery and download progress
 
@@ -288,7 +308,7 @@ During Live control the model can search by name, list a folder, inspect metadat
 
 The service uses Spotlight, direct checks in common locations and a bounded folder search. A named folder can be on a mounted volume, in iCloud Drive or anywhere accessible to the account. Unindexed locations may need a folder name or path. Large searches can be partial, and macOS access restrictions and Gatekeeper still apply. The service never replaces an existing item. It returns a new reference after moving or renaming an item. An open request means macOS accepted the request. A running app is reported separately if its bundle path matches.
 
-During sharing OpenAI receives matched filenames, paths, types, dates, sizes and action results, including information from outside the visible windows. Files opened on screen can become visible in the video. The file tool does not upload file contents or accept shell commands. Standard diagnostics omit filenames and paths. Detailed logs may include both.
+During Live control the selected action provider receives matched filenames, paths, types, dates, sizes and action results, including information from outside the visible windows. Files opened on screen can become visible in the video. The file tool does not upload file contents or accept shell commands. Standard diagnostics omit filenames and paths. Detailed logs may include both.
 
 ### Window control and dragging in 0.9.1
 
@@ -321,7 +341,7 @@ Detailed logs are plain text. They can include private speech as text, assistant
 
 ## Find the last session
 
-Open **GlidePilot Start.app** to use your saved key. It opens GlidePilot muted. In the main window, open **Settings** with the gear or ⌘,. **Show logs** selects the current attempt in Finder. After reopening the app, sort by Date Modified and look for the latest file with `"mode":"stream"` in its first line. The short ID in the panel matches the end of the filename.
+Open **GlidePilot Start.app** to use your saved key. It opens GlidePilot muted. In the main window, open **Settings** with the gear or ⌘,. **Show logs** selects the current attempt in Finder. After reopening the app, sort by Date Modified and look for the latest file with `"mode":"stream"` in its first line.
 
 Each press of **Start sharing** or **Settings → Test API** creates a local JSON Lines file in `~/Library/Logs/GlidePilot`. App launches also have their own file for task status and uncaught Python errors. Each line includes the local time, milliseconds from start and build number. If writing fails, the panel shows **Local log unavailable**. Logs are private to your account. GlidePilot prunes them at log creation after seven days or 40 files and stops writing an individual file at 2 MiB for standard logs or 8 MiB for detailed logs.
 
@@ -347,42 +367,9 @@ For a controlled model comparison, use the menu or set `GLIDEPILOT_ACTION_MODEL`
 
 Repeat the same disposable browsing tasks under each setting with the same windows and microphone. Compare first input, inter-call medians, tool and inspection counts, and task time. Separately check successful outcomes, wrong targets, interruptions and retries. A model-reported finish is not independent verification.
 
-The following sections describe separate older snapshot and local voice workflows available under Settings. They do not handle Live API control.
-
-## Legacy snapshot and local voice mode
-
-Open **Settings → ChatGPT and local voice**. The compact panel opens muted. Select **Live** to begin. Bring the app you want to use to the front. Speak naturally. There is no wake phrase. Try “Open up YouTube” followed by “Play the Doomsday movie review”, or ask about a document you have open. Use **Mute** or **End live** to end listening and cancel pending work. **Stop** cancels the current task and keeps listening. Double Escape also stops a running task.
-
-While Live is enabled, nearby voices can trigger actions. The microphone runs locally. For general requests, GlidePilot sends the interpreted task and front-window images to ChatGPT via Codex, including newly selected apps. Each step uses a new screenshot and model request. Close private windows first. This consumes subscription quota. Live mode executes requested actions directly. Automatic decisions can be wrong.
-
-Starting to speak while a model request is pending pauses it. A new direction uses a fresh view. Moving the pointer or typing during planning can pause the task too. Say “Resume” to continue. The compact view has a Stop button. Expand to review screenshots. The regular **Listen** button uses the local speech workflow. Permissions are under **Expand → Permissions**.
-
-### Playback tests
-
-- The source test tests/native_files.py builds a disposable receipt viewer, searches for and copies the app, then checks that macOS actually launched it and delivered a local note. It requires the Apple command line developer tools. No API call is made.
-
-The bundle executable accepts `--check-video-grid`. It uses the real ChatGPT subscription with two synthetic screen images and a simulated video player. It replays a speech transcript without opening the mic.
-- The separate --check-youtube test opens real YouTube results in Safari. It replays the previously recognized headset text and provides the earlier channel choice as context. ChatGPT via Codex identifies the visible result and channel, which must match a public link from that test session verified through YouTube oEmbed. The model cannot supply a URL or click. GlidePilot opens the validated link and checks motion in three captures of the video. The test sends a crop of the results and a sequence of player crops to ChatGPT, and the query and public video IDs to YouTube. It can change watch history. Use with private content out of view. The test uses screen recording and does not require microphone or input control. When Accessibility is available, the browser address must agree with the expected page. When URL information is unavailable, this limited test relies on a requested Safari navigation, Safari process identity, a stable window ID and bounds, and an exact page title match. This fallback never authorizes pointer or keyboard input.
-- The original Live mode uses discrete speech turns and still images. It can miss speech or a title and can take several seconds per model action.
-
-## Voice and screen context
-
-On YouTube in Safari, say **“Play the Doomsday movie review”** or **“Play the second video.”** GlidePilot reads visible video links locally through macOS Accessibility. It compares spoken names, similar sounds and requested formats against titles, then checks the page and selection again. A clear match opens its YouTube watch link directly in Safari. YouTube may show an ad or require you to start playback. No screenshot goes to ChatGPT for this shortcut.
-
-When two titles seem equally likely, answer with a title or position within 30 seconds. When no title matches a specific playback request, GlidePilot can send the recognized search terms to YouTube and check the results. A short answer to “Which video?” only selects from the current page. If Safari does not expose the page, you can use the normal shared-window workflow. This shortcut requires YouTube in the foreground or a request that names YouTube. Use **Stop** or **Mute** to cancel a pending lookup.
-
-When you start a task, the selected provider receives the target app name, request, recent context and window image. **Act on requests without step prompts** is on by default for real targets. Clear this option in Model settings for manual review outside Live. Demo uses manual review by default.
-
-## Start on Apple Silicon
-
-1. Open **GlidePilot.app**. The local build includes Python 3.12, Tk, Pillow and PyObjC. The scripted offline Documents demo needs no API key or desktop permissions. The separate Demo mode recording test needs screen recording access. The app is signed locally and has no Apple notarization. If a downloaded copy is blocked, use the source instructions below.
-2. To try the offline demo, select Demo in Model settings, enter a sample task and click **Start**. The simulated Documents window highlights a sample document. Check the red target and click **Approve**. Wait for **DONE**. You can also try **Reject**, edit the task, then click **Redirect** to request a new proposal. The demo always follows a scripted sequence.
-3. Open **Model settings** for a real provider. **Done** retains your choices for this app session. Changing routes clears the key, resets the model and returns to Review mode. No credentials or route choices are saved on exit.
-4. Use **Test vision** before granting screen access. It sends a generated image of three colored squares and a short task through the chosen model. The test excludes your screen, actual task and history. It costs one model request and requires a valid completion with the correct colors in order. A pass does not guarantee accurate desktop navigation.
-
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 80` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 85` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -392,115 +379,6 @@ When you start a task, the selected provider receives the target app name, reque
 
    The launcher creates a local virtual environment and installs the dependencies in `requirements.txt`. It changes no system security settings. After setup, running the same launcher reuses the environment.
 4. The app opens muted. For a local rehearsal choose **Session → Test demo recording…**. It requires screen recording access. For Live, enter your own API key in Settings.
-
-### Enable real control
-
-- In **Model settings**, choose a live route and click **Done**. Select **Permissions** and grant Screen & System Audio Recording / Screen Recording and Accessibility in macOS System Settings → Privacy & Security. Depending on how Python was installed and started, macOS may list Terminal, Python, or the launcher identity. Grant permissions only to the intended executable and restart GlidePilot (or Terminal if needed). Do not turn off SIP or Gatekeeper.
-- Open a non-sensitive test app on **either display**, such as TextEdit with a blank document.
-- Click **Choose target**, switch to the app within 3 seconds, wait for the dashboard to return, then enter a small task. For instance: “In this blank TextEdit document, type Hello from GlidePilot.”
-- Direct mode runs steps immediately. A changed screenshot can cause GlidePilot to discard a stale action and observe again.
-- Use **Compact view** to watch your actual desktop behind a small floating status panel. Expand it to review a proposed action against its screenshot.
-- Use **Stop**, or double Escape in rapid succession (global stop polling is best-effort on macOS; keep the Stop button within reach). Use **Redirect** to supply an updated direction or answer a question. Stop does not undo actions already performed or retract data already sent.
-- If the macOS permission check fails despite your settings, restart the launching app. Screen capture runs through Apple's `screencapture` utility and native input uses Quartz. macOS permission attribution varies by launch method. Do not approve permissions for unidentified binaries.
-
-## Providers
-
-| Route | Authentication | Billing / use |
-|---|---|---|
-| ChatGPT via Codex | Codex CLI signed in with ChatGPT | Codex usage on the signed-in plan. No API key fallback. |
-| Claude subscription (CLI) | Existing login to Anthropic's installed Claude Code | Subscription limits; no OAuth tokens copied or extracted. See constraints below. |
-| LM Studio (local) and Ollama (local) | Local model server, optional key | Uses a loopback server. Verify that the selected model runs locally. |
-| LM Studio / Ollama / OpenAI-compatible | Locally running server; optional endpoint-specific key | Local inference can run without a paid API or cloud account. A hosted compatible endpoint has its own terms and billing. |
-| Anthropic API | `ANTHROPIC_API_KEY` or in-memory field | API billing; eligible linked plan credits may apply. |
-| Google Gemini API | `GEMINI_API_KEY` or in-memory field | AI Studio API quota / billing. |
-| OpenAI API | `OPENAI_API_KEY` or in-memory field | API billing separate from ChatGPT subscription. |
-| Demo | None | Offline simulated desktop. |
-
-Do not reuse the password you use for a chat subscription as an API key. The selected model must support vision/image input and structured output through its specific interface. Model IDs are intentionally configurable rather than hard-coded to a release that may change.
-
-### Use your ChatGPT subscription
-
-Open **Model settings**, select **ChatGPT via Codex**, leave the model blank for the CLI default and choose **Test vision**. The app uses the official Codex CLI and checks the sign-in method before sharing a generated test image. If needed, sign in to ChatGPT using Codex first. The separate **OpenAI API** route uses API billing.
-
-The adapter uses a temporary working directory and an ephemeral read-only request per image. It disables shell, browser, computer control and plugin features, and rejects unexpected tool events. The CLI handles authentication. A live task shares a front-window screenshot at each model step and consumes Codex usage. Do not run tasks with sensitive content visible.
-
-To launch the Mac bundle directly into one live subscription check, run `GlidePilot.app/Contents/MacOS/GlidePilot --check-chatgpt`. This flag sends the generated test automatically. Normal launch starts in Demo. See [Codex authentication](https://developers.openai.com/codex/auth/) and [non-interactive mode](https://developers.openai.com/codex/noninteractive/).
-
-### Claude Max / Claude Code
-
-Install or update Claude Code using its official instructions: https://code.claude.com/docs/en/quickstart. In Terminal run `claude` and complete the normal login to your Claude plan. Then run `claude --version`. No app-specific subscription secret or account password is needed.
-
-Choose **Claude subscription (CLI)**, model alias `sonnet` (or another available vision-capable alias) and start a task. The adapter launches a fresh restricted, noninteractive `claude -p` process per observation; it sends a JSON multimodal user message with the screenshot and task, not a request to use its filesystem or tools. All built-in tools and MCP servers are disabled, normal customizations are disabled, Chrome integration and CLI session persistence are off. Enterprise managed settings may still apply. The application strips common environment-variable API credentials and custom Anthropic service overrides in the child process. Verify the CLI is signed in to the intended plan and confirm usage in your Claude account.
-
-Check [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference) and [Claude plan usage](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) before use. The CLI is installed separately. Use **Test vision** to check your CLI version, login and image support. The adapter fails if the required restricted flags are unavailable.
-
-### Local vision models
-
-1. Start a model server on this Mac and make a vision model available. The app does not download a model.
-2. Choose **LM Studio (local)** for the [LM Studio API](https://lmstudio.ai/docs/developer/openai-compat) on port 1234 or **Ollama (local)** for the [Ollama vision API](https://docs.ollama.com/capabilities/vision) on port 11434. Adjust the port if needed.
-3. Click **Find models**, choose a vision model from the list or enter its ID manually, then run **Test vision**. Model discovery lists text-only models too. The local routes restrict connections to loopback and disable proxies and redirects. The server can still forward data to another machine or a cloud service. Check its settings before sharing screenshots.
-4. Use the combined OpenAI-compatible route for a custom HTTPS endpoint or a compatible local server. The official API routes use fixed destinations. No automatic provider switching occurs when quota runs out.
-
-### Voice and guidance
-
-GlidePilot opens muted. Click **Muted · Listen** or use **⌘⇧V** in GlidePilot. The microphone stays on until you mute or quit. No wake word. English speech recognition runs on this Mac without saving microphone audio. Anyone within earshot can issue commands. Keep passwords out of dictation and mute during private conversations.
-
-With ChatGPT via Codex selected, try one sentence at a time. The recognizer keeps up to 350 ms of additional sound before speech in memory to reduce clipped first syllables. On the Soundcore headset, “Can you please open up YouTube?” worked when “Open YouTube” was missed.
-
-For a window question, try “Please read the note in TextEdit.” With direct actions enabled, the front window and question go to ChatGPT immediately. Keep private windows closed.
-
-- **“Open up YouTube.”** Opens YouTube in Safari. Other supported destinations include Google, Google Maps, Gmail, Wikipedia, GitHub, YouTube Music and ChatGPT. These requests open the site directly and share no window with ChatGPT.
-- **“Open TextEdit.”** Launches the app. Common other apps include Safari, Notes, Finder and Calendar.
-- **“Open TextEdit and write green apple.”** Creates a separate temporary note and opens it in TextEdit. Use Save As to keep it. The current implementation normalizes dictation to lowercase.
-- **“In Safari, enter green apple in the note and click preview.”** Uses the front Safari window and acts on the request.
-- In the optional manual review workflow, use **“Yes”** or **“No”** to review a proposal.
-- **“Stop”** or double Escape stops a task. **“Mute microphone”** ends listening. Muting leaves a running Review task active. **Spoken replies** is optional. Drafts never speak a reminder.
-
-Direct actions match a limited set of destinations and request patterns. Unsupported speech may appear as a caption or draft. Recognition is imperfect. Voice-started ChatGPT tasks default to direct actions. Opening a named app or website does not need Accessibility or screen recording permission. ChatGPT window tasks need both permissions.
-
-Speech uses NVIDIA [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to ONNX and quantized to int8 by the [sherpa-onnx project](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models). The source release excludes model weights. See the [speech asset notes](../THIRD_PARTY.md). [Silero VAD](https://github.com/snakers4/silero-vad) detects speech locally. Its license is in speech_model/silero.LICENSE.
-
-Run `GlidePilot.app/Contents/MacOS/GlidePilot --voice-test` for a local test using synthesized speech and simulated desktop targets. It never opens the microphone.
-
-
-- The `point` action moves the mouse to a proposed location without clicking. The screenshot preview marks the proposed location. Use the passive annotation actions in Live for guidance without moving the pointer.
-
-## Review mode, continuous mode and privacy
-
-- Direct mode is on by default for real apps. The offline demo and optional manual review workflow retain review controls. Nearby speech, recognition errors and misleading screen content can cause unintended actions. Stay present and use Stop to interrupt.
-- Every step is constrained to one whitelisted JSON action; there is no model-facing terminal, shell, AppleScript, arbitrary file I/O, or executable code tool. An untrusted screenshot must not alter the human's task. Validation rejects unknown action kinds/fields, out-of-range targets, malformed keys and control characters in typed text.
-- Use **Choose target** to explicitly select the app for a live session. If an action switches to another app and the change is detected, the session stops. A fresh screenshot is captured before execution and compared against the original; a changed foreground application changes the target identity and blocks execution. Image-difference thresholds are heuristic, not a proof that an action is safe. Be ready to stop.
-- No unattended or scheduled use. Do not operate on production systems, customer data, administrator settings, financial/payment accounts, or sensitive personal/identity information with this experimental build. Use a test account, test documents, and no sensitive open windows.
-- Screenshot routes capture the selected app’s front window on either display. This can include areas under other windows. The model sees screenshot and task text; cloud routes receive them externally. Temporary PNG captures are removed, screenshots otherwise stay in application memory and are not exported automatically. Exported audit logs contain reasons and completion messages, which can themselves contain private information. The app generally masks typed values in action history, but they may be visible in screenshots or model-generated reasons.
-- No API keys in on-disk app configuration. You can enter the key in memory or use provider environment variables. Provider usage still follows provider data retention and billing settings.
-- A cancelled in-flight HTTP request may continue at the provider until it completes; the local supervisor ignores its stale output. Each route has a bounded model-step limit and timeouts. A completed input event cannot be undone automatically.
-
-## Architecture
-
-```
-Human / Dictation --> Tk supervisor and review controls
-                         |
-   Capture front window using macOS screencapture
-                         v
-                selected vision provider
-                         |
-               one JSON visual proposal
-                         v
-     strict action parser + approval policy + stale check
-                         |
-     Quartz bounded desktop input (or no-op demo)
-                         |
-               capture again / verify visually
-```
-
-- `app.py`: native desktop UI and task loop; all Tk updates on the GUI thread.
-- `core.py`: strict proposal protocol, prompt, approval policy and coordinate mapping.
-- `desktop.py`: multi-display window capture, native mouse/keyboard, focus and screen comparison, offline demo.
-- `providers.py`: Claude CLI and HTTP vision adapters.
-- `tests/`: validation, coordinate mapping, cancellation, screenshot comparison, mocked API shapes, simulated CLI authentication and cancellation.
-
-- `vision_check.py` builds a randomized image and checks the actual action protocol.
-- `macos/` contains the native launcher and bundle builder.
 
 ## Verification
 
@@ -512,7 +390,7 @@ python3 -m unittest discover -s tests
 python3 tests/gui_smoke.py
 ```
 
-The first suite covers the action policy, frame checks, simulated Claude process and loopback HTTP adapters. The GUI test exercises the demo, approval and rejection controls, redirection, stopping, the step limit, compact view and model selection. Run `GlidePilot.app/Contents/MacOS/GlidePilot --smoke-test` to repeat this inside the bundle.
+The first suite covers the action policy, frame checks, simulated Claude process and loopback HTTP adapters. The GUI test exercises Live startup, mode switching, device and model controls, annotation cleanup and separate legacy test fixtures. Run `GlidePilot.app/Contents/MacOS/GlidePilot --smoke-test` to repeat this inside the bundle.
 
 ## Rebuild the Apple Silicon app
 
@@ -523,7 +401,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 75 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 85 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 ## Isolated desktop check on macOS
 
@@ -531,7 +409,7 @@ Run `GlidePilot.app/Contents/MacOS/GlidePilot --desktop-check` to start a live f
 
 With per-app control, single clicks use the native Accessibility control at the proposed point. Text input uses Quartz keyboard events sent to the approved process. Pointer movement, scrolling, double-click and right-click are unavailable in this mode.
 
-## Displays and window changes
+## Displays and window changes in target-window tests
 
 Choose the app with its intended window in front on either screen. GlidePilot captures that window by its macOS window number. With separate Spaces enabled, the app stops an interactive session before sharing or clicking a window that crosses a screen edge. Move the entire window onto one screen before restarting. With a shared desktop, GlidePilot checks the visible pixels at each spanning-window click and stops if it cannot confirm a match. Controls outside the window, such as the menu bar and separate popovers, are outside the image. A new window opened by the same app can become the front window at the next observation. Moving the window or changing screen geometry invalidates pending input. Keep all controls visible and check the preview before approving.
 
@@ -559,10 +437,12 @@ Microphone capture has a bounded buffer separate from recognition. Idle gaps are
 - With the disposable local Safari page or a fresh copy of GlidePilot TextEdit Voice 731.rtf in front, use `--voice-safari` or `--voice-textedit` respectively. These opt-in tests synthesize speech locally, select the running app, request “enter blue sky”, start, confirm sharing and approve the test steps. They use ChatGPT via Codex and perform real input. Only the test crop, test instructions and action history are shared. They use the restricted test driver in place of the interactive observation loop. The tests do not take commands from the room.
 - A locally signed version may need fresh macOS permissions even if an older copy was allowed. A future build may require authorization again.
 
-# Launching with a saved API key
+# Saved API keys on Mac
 
-Open **GlidePilot Start.app** in the 0.11.3 folder. You can drag that launcher to your Dock. Keep it beside the original GlidePilot.app. Launching GlidePilot.app directly skips the saved key.
+Keep **GlidePilot Start.app** beside its matching **GlidePilot.app**. The launcher verifies the app identifier and signed build hash before passing keys. Open GlidePilot Start to load saved keys into a new, muted app instance. Launching the bare app skips this step.
 
-The first save puts the key into the local Keychain under **GlidePilot OpenAI API key** and restarts 0.11.3. Later launches set OPENAI_API_KEY for a new instance of the verified 0.11.3 build. Child processes may inherit this variable. The launcher does not set a Mac-wide login variable or start a paid session. If you opened the bare app first, quit it before opening the launcher.
+- **OpenAI** is required for Live. Use the first-launch prompt, hold Option while opening GlidePilot Start or use **Settings → Manage saved key** by the OpenAI field. Saving can restart GlidePilot. The login Keychain item is **GlidePilot OpenAI API key**.
+- **Anthropic** is optional. Select **OpenAI + Claude** in Settings. Use **Manage saved key** by the Anthropic field to enter it in the launcher's secure prompt. The separate item is **GlidePilot Anthropic API key**. Quit and reopen via GlidePilot Start to load it.
+- Typing into the masked Settings fields applies only to the current run. To keep a key, enter it separately in the corresponding launcher prompt. The launcher passes OPENAI_API_KEY and optionally ANTHROPIC_API_KEY through the process environment. Child processes can inherit environment variables. No Mac-wide login variable is set.
 
-To replace or forget the key, hold Option while opening GlidePilot Start until the management prompt appears. Removing the Keychain entry does not revoke the API key. Quit open copies of GlidePilot to clear their in-memory values.
+Use **Forget Key** in the corresponding prompt to remove only the local saved copy. Quit open instances to clear loaded copies. Revoke a key through its provider if needed. A newly signed launcher may require macOS approval for existing items.

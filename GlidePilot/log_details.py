@@ -22,6 +22,7 @@ FIELDS = {
     'backend.message': ('message',),
     'api.error': ('message',),
     'tool.received': ('arguments',),
+    'tool.unsupported': ('requested_tool',),
     'action.result': ('message',),
     'tool.returned': ('output',),
 }
@@ -42,8 +43,9 @@ def clean(value, secret):
     if isinstance(value, list):
         return [clean(v, secret) for v in value]
     if isinstance(value, str):
-        if secret:
-            value = value.replace(secret, '[redacted]')
+        for key in secret if isinstance(secret, tuple) else (secret,):
+            if key:
+                value = value.replace(key, '[redacted]')
         return CREDENTIAL.sub('[redacted]', value)
     return value if type(value) in (int,float,bool) else None
 

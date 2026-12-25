@@ -442,6 +442,8 @@ class DesktopSource:
         self.first_delta=None
         self.progress_seq=None
         self.action_model=None
+        self.claude_model=self.claude_options=self.claude_prefix=None
+        self.claude_key=''
         self.spend_alert=False
         self.quick=None
         self.use_quick=quick_decisions.enabled()
@@ -540,7 +542,13 @@ class DesktopSource:
         # Freeze the protocol before appending any user or display data.
         # Every delegation in this connection inherits the same instructions.
         suffix=[] if self.goal and self.actions else None
-        selected=self.action_model or action_model()
+        self.claude_options=self.claude_prefix=None
+        claude=self.claude_model is not None
+        if claude:
+            from action_provider import MODELS, valid
+            if host.WINDOWS or self.claude_model not in MODELS or not valid(self.claude_key):
+                raise LiveError('Check your Claude model and Anthropic key in Action AI.')
+        selected=VISUAL_ACTION_MODEL if claude else self.action_model or action_model()
         self.auto_route=(selected==AUTO and self.actions and not host.WINDOWS
                          and getattr(self.driver,'platform',None)!='windows')
         if getattr(self.driver,'platform',None)=='windows':
@@ -568,7 +576,7 @@ class DesktopSource:
                 session['instructions']+=layout
                 if self.actions:session['delegation']['responses']['instructions']+=layout
         if (not host.WINDOWS and getattr(self.driver,'platform',None)!='windows'
-                and self.actions and self.use_quick and isinstance(self.did,DesktopMap)):
+                and not claude and self.actions and self.use_quick and isinstance(self.did,DesktopMap)):
             self.quick=quick_decisions.Route()
             session['triggers']=[quick_decisions.trigger()]
             session['delegation']['responses']['instructions']+=(
@@ -598,6 +606,7 @@ class DesktopSource:
         worker=session['delegation'].get('responses')
         base=len(worker['instructions']) if worker else 0
         history_chars=project_chars=0
+        shared_suffix=len(suffix) if suffix is not None else 0
         if self.memory is not None:
             if suffix is None:self.memory.configure(session)
             else:
@@ -616,7 +625,9 @@ class DesktopSource:
             fixed_chars=len(worker['instructions'])
             notes=''.join(suffix)
             session['instructions']+=notes
-            worker['instructions']+=notes
+            # Keep Live history intact. Claude gets matching tasks per request
+            # and can retrieve project details through project_lookup.
+            worker['instructions']+=''.join(suffix[:shared_suffix]) if claude else notes
         if self.actions and self.goal and self.memory and self.projects and not self.projects.failed:
             tool=session['delegation']['responses']['tools'][0]
             props=tool['parameters']['properties']['actions']['items']['properties']
@@ -630,6 +641,19 @@ class DesktopSource:
                      tool_chars=len(json.dumps(worker['tools'],ensure_ascii=False,separators=(',',':'))))
         if self.guidance:
             session['delegation']=view_guidance.delegation(self.did.describe())
+        if claude:
+            self.claude_options=session['delegation']['responses']
+            self.claude_prefix=fixed_chars if suffix is not None else None
+            session['delegation']={'type':'client'}
+            session.pop('triggers',None)
+            session['instructions']+=(
+                ' Delegate desktop requests to the client once after the complete request. '
+                'Always delegate requests to stop sharing or end and mute, including “Okay, you can end and mute”, even in view-only mode. '
+                'Stopping a task leaves sharing active. Never announce disconnection or muting while connected. '
+                'For a correction, delegate the updated request. Report only confirmed results. '
+                'Do not promise actions or retries. A blocked or finished request is terminal. '
+                'Do not redelegate without fresh user speech. If blocked, explain the blocker once.')
+
         return session
     def project_outcome(self,row):
         turn=self.input_turn
@@ -708,6 +732,7 @@ class DesktopSource:
         self.waiting_since=None
         self.first_frames=self.recent_frames
         self.first_input=self.first_tool=False
+        self.retry_exhausted=False
         self.first_delta=None
         self.progress_seq=None
         self.last_return=None
@@ -1307,7 +1332,8 @@ class DesktopSource:
                     result=await asyncio.to_thread(annotations.run,self,args,current,same_patch)
                 outcome,reason=outcome_for(result)
                 if current() and kind!=annotations.CLEAR:
-                    event=await self.observe_result(args,gen,seq,identity,outcome,result,current)
+                    review=getattr(getattr(c,'claude',None),'review_id',None)==identity
+                    event=await self.observe_result(args,gen,seq,identity,outcome,result,current,require_image=review)
             except RepeatedView:
                 outcome,reason,result='blocked','retry_limit','View unchanged. Stop and ask the learner.'
             except Exception as exc:
@@ -1583,8 +1609,9 @@ class DesktopSource:
                 if current() and self.screen is not None and kind!='session_log' and (not kind.startswith('file_') or kind in ('file_open','file_reveal')):
                     if self.visual:
                         try:
-                            check=(kind in ('observe','magnify') and self.goal and
-                                   hasattr(c,'needs_check') and c.needs_check() is True)
+                            review=getattr(getattr(c,'claude',None),'review_id',None)==item['call_id']
+                            check=review or (kind in ('observe','magnify') and self.goal and
+                                              hasattr(c,'needs_check') and c.needs_check() is True)
                             image_event=await self.observe_result(args,gen,seq,item['call_id'],outcome,result,current,
                                                                   overview=overview,require_image=check)
                         except RepeatedView:
@@ -1612,6 +1639,7 @@ class DesktopSource:
                     elif kind!='observe':
                         result+=' '+await asyncio.to_thread(view_context,self)
         if finish and reason=='retry_limit' and current():
+            self.retry_exhausted=True
             self.finished_turn=self.input_turn
             cancel.set()
             self.cancel_reason='already_done'
@@ -1665,7 +1693,7 @@ class DesktopSource:
             c.task_finished(self.input_turn,gen)
 
     async def tick(self,c):
-        self.watch_delegation(c,time.monotonic())
+        if not self.claude_model:self.watch_delegation(c,time.monotonic())
         await self.mic.check(self.speaker.close)
         await self.speaker.sync()
 

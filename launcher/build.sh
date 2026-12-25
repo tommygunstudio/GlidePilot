@@ -24,4 +24,7 @@ PLIST
 /Library/Developer/CommandLineTools/usr/bin/clang -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -O2 -fobjc-arc -fmodules-cache-path="$here/cache" -mmacosx-version-min=14.0 -framework Cocoa -framework Security "$here/Start.m" -o "$app/Contents/MacOS/Start"
 codesign --force --options runtime -s - "$app"
 codesign --verify --strict "$app"
-"$app/Contents/MacOS/Start" --self-test
+"$app/Contents/MacOS/Start" --verify-target
+if [ "${GLIDEPILOT_TEST_KEYCHAIN:-0}" = 1 ]; then
+    "$app/Contents/MacOS/Start" --self-test
+fi
