@@ -1,6 +1,8 @@
 # GlidePilot 0.11.3 build 85 for macOS
 
-> [Download build 75 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 85 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+
+[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/v0.11.3-build85) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt)
 
 ## Action AI on Mac
 
@@ -57,7 +59,7 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
-## Show me where (Mac build 80)
+## Show me where
 
 For a lesson, leave **Control my Mac** off and choose **Start sharing · view only**. Turn on **Spoken responses** for narration or switch it off to follow the captions and drawings. Say “Teach me how to export this. Point to the first step and wait for me.” Ask “Did I do that correctly?” when you are ready. For fewer words, ask for an arrow without a label. You can also ask for spoken directions alone.
 
@@ -399,7 +401,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 75 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 85 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 ## Isolated desktop check on macOS
 
@@ -407,7 +409,7 @@ Run `GlidePilot.app/Contents/MacOS/GlidePilot --desktop-check` to start a live f
 
 With per-app control, single clicks use the native Accessibility control at the proposed point. Text input uses Quartz keyboard events sent to the approved process. Pointer movement, scrolling, double-click and right-click are unavailable in this mode.
 
-## Displays and window changes
+## Displays and window changes in target-window tests
 
 Choose the app with its intended window in front on either screen. GlidePilot captures that window by its macOS window number. With separate Spaces enabled, the app stops an interactive session before sharing or clicking a window that crosses a screen edge. Move the entire window onto one screen before restarting. With a shared desktop, GlidePilot checks the visible pixels at each spanning-window click and stops if it cannot confirm a match. Controls outside the window, such as the menu bar and separate popovers, are outside the image. A new window opened by the same app can become the front window at the next observation. Moving the window or changing screen geometry invalidates pending input. Keep all controls visible and check the preview before approving.
 

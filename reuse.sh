@@ -16,6 +16,22 @@ pilot="$d/Resources/pilot"
 # Install the pinned Mac SDK wheels into the staged private runtime only.
 site="$d/Resources/runtime/lib/python3.12/site-packages"
 "${PYTHON312:-python3.12}" -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --require-hashes --upgrade --target "$site" -r macos/claude-requirements.txt
+# pip creates CLI entry points with absolute paths to the build machine.
+# The bundled app imports the libraries and does not use those commands.
+"${PYTHON312:-python3.12}" - "$site" <<'PY'
+from pathlib import Path
+import sys
+
+site = Path(sys.argv[1])
+for name in ("httpx2", "idna"):
+    wrapper = site / "bin" / name
+    if wrapper.exists():
+        record, = site.glob(f"{name}-*.dist-info/RECORD")
+        lines = record.read_bytes().splitlines(keepends=True)
+        prefix = f"../../bin/{name},".encode()
+        record.write_bytes(b"".join(line for line in lines if not line.startswith(prefix)))
+        wrapper.unlink()
+PY
 for lib in "$site"/jiter/*.so "$site"/pydantic_core/*.so; do
     codesign --force --sign - "$lib"
 done
