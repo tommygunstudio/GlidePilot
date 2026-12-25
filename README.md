@@ -2,7 +2,7 @@
 
 | Platform | Source in this checkout | Download |
 | --- | --- | --- |
-| Apple Silicon, macOS 14+ | [0.11.3 build 81](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
+| Apple Silicon, macOS 14+ | [0.11.3 build 82](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
 
 The Mac download includes Demo mode, recording, project and task memory, and conversation search.
 
@@ -17,6 +17,12 @@ Imagine you have a note on your laptop and a folder on a second display. You say
 We want to hear from people who rely on voice or alternative input every day. Tell us one task you want to do, what got in the way and how you would know it worked. A short description in your own words is enough. No code or recordings required.
 
 Good places to start include keyboard and VoiceOver access to **End & mute**, handling natural pauses without losing a task, and checking that an edit took effect across different display sizes. See [contribution ideas and test instructions](CONTRIBUTING.md).
+
+## What’s new in Mac build 82
+
+Choose **OpenAI only** or **OpenAI + Claude** on the muted home screen or in [Settings → Action AI](GlidePilot/README.md#action-ai-on-mac). OpenAI only needs one key. Both modes offer spoken guidance and drawings with **Control my Mac** off. Mac launches directly into Live. The compact and expanded snapshot dashboards have been retired.
+
+Claude now handles requests like “Stop recording” separately from a standalone “Stop”. It waits briefly for the rest of a sentence, checks pending results and requests caching across steps of the same task.
 
 ## What’s new in Mac build 81
 

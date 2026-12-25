@@ -646,7 +646,7 @@ class DesktopSource:
             self.claude_prefix=fixed_chars if suffix is not None else None
             session['delegation']={'type':'client'}
             session.pop('triggers',None)
-            session['instructions']+=' Delegate desktop requests to the client once after the complete request. Report only confirmed results.'
+            session['instructions']+=' Delegate desktop requests to the client once after the complete request. Delegate explicit requests to end sharing even in view-only mode. For a correction, delegate the updated request. Report only confirmed results.'
 
         return session
     def project_outcome(self,row):
@@ -726,6 +726,7 @@ class DesktopSource:
         self.waiting_since=None
         self.first_frames=self.recent_frames
         self.first_input=self.first_tool=False
+        self.retry_exhausted=False
         self.first_delta=None
         self.progress_seq=None
         self.last_return=None
@@ -1630,6 +1631,7 @@ class DesktopSource:
                     elif kind!='observe':
                         result+=' '+await asyncio.to_thread(view_context,self)
         if finish and reason=='retry_limit' and current():
+            self.retry_exhausted=True
             self.finished_turn=self.input_turn
             cancel.set()
             self.cancel_reason='already_done'

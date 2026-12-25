@@ -183,7 +183,7 @@ class Call:
                 or not self.ready or not self.delegation_id or not turn):
             return
         self.closed_turn=turn
-        if not self.steer_finish:return
+        if not self.steer_finish or self.claude:return
         event_id='gp_finished_'+str(generation)
         self.finish_notices.add(event_id)
         self.log('delegation.finished',generation=generation)
@@ -205,9 +205,10 @@ class Call:
         self.pending_after=len(self.source.calls)
         self.warned_completion=False
         self.status_followup=False
+        self.log('outcome.pending',generation=self.pending_notice)
+        if self.claude:return  # the client worker checks the same flag locally
         event_id='gp_pending_'+str(self.pending_notice)
         self.finish_notices.add(event_id)
-        self.log('outcome.pending',generation=self.pending_notice)
         self.send(dict(type='session.thinking.append',delegation_id=None,event_id=event_id,
                        content='Pending operation. Do not claim completion without a fresh read-only '
                                'status check and explicit final evidence. Never repeat the operation. '
@@ -263,6 +264,7 @@ class Call:
                 self.report('closed',True)
                 return
             if self.stop.is_set(): return
+            if self.claude and self.claude.notice(e):return
             if self.finish_notices and kind in ('session.thinking.appended','error'):
                 err=e.get('error') or {}
                 key=err.get('client_event_id') or e.get('client_event_id')
@@ -320,7 +322,12 @@ class Call:
                     continuation=bool(re.match(r'^\s*(and|then|also|with|into|to)\b',delta,re.I))
                     # A quick reply can arrive within the normal fragment window.
                     # Preserve the existing handling of a clause joined by "and".
-                    if fresh or (goal and speaker_changed and not continuation):
+                    if self.claude:
+                        # An interrupt revokes an active generation immediately. Subsequent
+                        # fragments of the same stop-prefixed request must stay together.
+                        separate=fresh or speaker_changed or (halt and boundary(delta) in ('stop','mute'))
+                        self.source.input_activity(now,halt=halt and separate,new_turn=separate)
+                    elif goal and speaker_changed and not continuation:
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
                         self.source.input_activity(now,halt=halt,continuation=continuation)
@@ -378,6 +385,9 @@ class Call:
                     # The service can initiate another delegation after a
                     # completed task. Keep the existing owner and its final
                     # answer. A new user turn is always eligible immediately.
+                    if self.claude:
+                        self.claude.start(delegation)
+                        return
                     ended=self.ended_turn()
                     if ended is not None:
                         self.extra_delegations[delegation]=ended
@@ -386,9 +396,6 @@ class Call:
                 if (hasattr(self.source,'redundant_recovery') and
                         self.source.redundant_recovery() is True):
                     self.log('delegation.stale',generation=self.source.generation)
-                    return
-                if self.claude:
-                    self.claude.start(delegation)
                     return
                 if self.router:
                     self.review_delegation()
@@ -462,6 +469,7 @@ class Call:
             self.claude=ClaudeWorker(self,s.claude_options,s.claude_model,s.claude_key,s.claude_prefix)
             self.estimate=Estimate(self.log,s.spend_alert)
             self.estimate.claude_units=0
+            self.steer_finish=bool(s.goal and s.actions)
             self.log('model.selected',provider='anthropic',target=s.claude_model.split('-')[1])
         if options:
             self.log('model.selected',target=action_models.short_name(options.get('model')).lower())
@@ -548,11 +556,13 @@ class Call:
                 await asyncio.sleep(.04)
         finally:
             self.stop.set()
-            if self.active_since is not None: self.report_clock(time.monotonic())
+            ended_at=time.monotonic()
+            if self.active_since is not None and not self.claude:self.report_clock(ended_at)
             tasks=list(self.work)
             self.log('session.ending',pending=len(tasks),pending_tools=len(getattr(self.source,'pending',{})),input_chars=self.chars['input'],output_chars=self.chars['output'],**self.count)
             for task in tasks: task.cancel()
             if tasks: await asyncio.gather(*tasks,return_exceptions=True)
+            if self.active_since is not None and self.claude:self.report_clock(ended_at)
             try:
                 self.source.close()
                 if not self.closed and self.ready and ch.readyState=='open':

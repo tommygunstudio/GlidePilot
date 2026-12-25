@@ -69,10 +69,11 @@ class StreamPanel:
         self.notice=''
         self.problem=False
         root=self.win=pilot.root
-        self.was_compact=pilot.compact
-        self.geometry=root.geometry()
-        for widget in (pilot.header,pilot.toolbar,pilot.speech.bar,pilot.body,pilot.compact_panel):
-            widget.pack_forget()
+        if hasattr(pilot, 'compact_panel'):
+            self.was_compact=pilot.compact
+            self.geometry=root.geometry()
+            for widget in (pilot.header,pilot.toolbar,pilot.speech.bar,pilot.body,pilot.compact_panel):
+                widget.pack_forget()
         root.title('GlidePilot')
         root.minsize(WIDTH,HEIGHT)
         root.resizable(False,False)
@@ -85,8 +86,9 @@ class StreamPanel:
         self.header(self.live,live=True)
         self.provider=None
         self.backend=tk.StringVar(value=action_model())
-        self.wave=Wave(self.home,height=87 if host.WINDOWS else 48)
-        self.wave.place(x=PAD,y=65 if host.WINDOWS else 56)
+        if host.WINDOWS:
+            self.wave=Wave(self.home,height=87)
+            self.wave.place(x=PAD,y=65)
         self.idle=label(self.home,'Muted',24,LIGHT,True,'center')
         self.idle.place(x=PAD,y=146 if host.WINDOWS else 103,width=INNER,height=32)
         self.stats=label(self.home,'',12,MUTED,align='center',wraplength=INNER)
@@ -327,8 +329,10 @@ class StreamPanel:
             self.mcp_switch.place(x=PAD,y=453)
             label(p,'Any app running as you can control this Mac.',11,WARN).place(
                 x=PAD,y=487,width=INNER,height=16)
-        self.advanced=Button(p,'ChatGPT and local voice',self.previous,tail='next')
-        self.advanced.place(x=PAD,y=503)
+            Button(p,'Done',lambda:self.switch(self.home),INNER,36,style='secondary').place(x=PAD,y=508)
+        else:
+            self.advanced=Button(p,'ChatGPT and local voice',self.previous,tail='next')
+            self.advanced.place(x=PAD,y=503)
 
     def memory_page(self):
         p=self.history
@@ -828,7 +832,7 @@ class StreamPanel:
         if self.page is self.editor:return
         if not self.stop: self.switch(self.settings if self.page is self.home else self.home)
     def previous(self):
-        if self.stop: return
+        if not host.WINDOWS or self.stop:return
         self.close()
         if not self.p.compact:
             self.p.toggle_compact()
@@ -1060,7 +1064,7 @@ class StreamPanel:
             mode='Live control' if self.actions.get() else 'View only'
             if not host.WINDOWS and not self.actions.get():mode='View only · Terra guidance'
             if self.provider and self.provider.claude and not self.actions.get():
-                mode='View only · Claude '+action_provider.MODELS[self.backend.get()].split()[0]
+                mode='View only · OpenAI + '+action_provider.MODELS[self.backend.get()].split()[0]
             if self.local: mode='On-device only'
             detail=('Generated media only' if self.testing else mode+' · '+TIME_OPTIONS[self.minutes.get()])
             if not self.local and not self.testing and self.actions.get():
@@ -1153,10 +1157,10 @@ class StreamPanel:
             self.key_note.configure(text='Enter the OpenAI key here, not the Anthropic key.',fg=WARN)
             self.key.focus_set()
             return
-        secrets=(key,anthropic_key) if anthropic_key else key
+        secrets=(key,anthropic_key) if action_provider.valid(anthropic_key) else key
         log=self.log=diagnostics.Journal('local' if local else 'probe' if test else 'stream',
             control=self.actions.get(),test=test,detailed=self.detailed.get(),secret=secrets)
-        self.logs.effect(text='Show logs  ·  '+log.id)
+        self.logs.effect(text='Show logs  ·  '+log.id if host.WINDOWS else 'Show logs')
         def reject(reason):
             log('preflight.blocked',reason=reason)
             log('log.end',state='blocked')
@@ -1398,6 +1402,7 @@ class StreamPanel:
         self.win.configure(menu=self.old_menu or '')
         self.menu.destroy()
         self.frame.destroy()
+        if not host.WINDOWS:return
         self.win.resizable(True,True)
         if self.was_compact:
             self.win.minsize(455,210)

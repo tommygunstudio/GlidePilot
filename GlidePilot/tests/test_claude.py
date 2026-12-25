@@ -187,7 +187,8 @@ class Client(unittest.IsolatedAsyncioTestCase):
             self.hear('Another request')
             await asyncio.gather(task,return_exceptions=True)
         self.api.assert_not_called()
-        self.assertFalse(self.sent())
+        self.assertEqual([e['type'] for e in self.sent()],['session.thinking.append'])
+        self.assertIn('interrupted',self.sent()[0]['content'])
 
     async def test_stop_after_tool(self):
         async def stop(*a,**kw):
@@ -214,6 +215,143 @@ class Client(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Save button moved',str(self.api.call_args.kwargs['messages']))
         self.assertNotIn('Unrelated journal',str(self.api.call_args.kwargs))
 
+    async def test_stop_prefix_requests(self):
+        self.api.return_value=answer('Checking.')
+        for i,phrase in enumerate(('Pause the video','Cancel my meeting','Wait, click the other one','Stop recording')):
+            self.s.last_input=time.monotonic()-3
+            self.hear(phrase)
+            await self.start(str(i))
+            self.assertIn(phrase,self.api.call_args.kwargs['messages'][0]['content'][0]['text'])
+            self.assertNotIn('Possible stop or pause',str(self.api.call_args.kwargs['messages']))
+        self.assertEqual(self.api.await_count,4)
+
+    async def test_split_stop_sharing_requires_delegation_and_confirmation(self):
+        self.hear('Stop')
+        self.assertIsNone(self.start('disconnect'))
+        self.assertFalse(self.s.stop.is_set())
+        self.api.return_value=tool('end_sharing',{})
+        self.hear(' sharing')
+        await self.c.claude.task
+        self.assertTrue(self.s.stop.is_set())
+        self.assertFalse(self.f.v.posts)
+        self.assertEqual(self.api.call_args.kwargs['messages'],[dict(role='user',content='Stop sharing')])
+
+    async def test_stop_sharing_in_guidance_has_no_desktop_tools(self):
+        self.s.actions=False
+        await self.c.negotiate(self.offer,'fake','sdp')
+        self.hear('Stop sharing')
+        self.api.assert_not_called()
+        self.assertFalse(self.s.stop.is_set())
+        self.api.return_value=tool('end_sharing',{})
+        await self.start()
+        self.assertTrue(self.s.stop.is_set())
+        self.assertEqual([t['name'] for t in self.api.call_args.kwargs['tools']],['end_sharing'])
+
+    async def test_stop_is_not_a_new_task(self):
+        for i,phrase in enumerate(('Stop','Please pause','Cancel that','Wait','Never mind','Do nothing','No more')):
+            self.hear(phrase)
+            self.assertIsNone(self.start(str(i)))
+        self.api.assert_not_called()
+
+    async def test_early_signal_after_finished_turn(self):
+        self.api.return_value=tool('mac_control',dict(actions=[seq.step('finish_task',text='Save is visible')]))
+        await self.start()
+        self.api.return_value=answer('Next')
+        self.assertIsNone(self.start('second'))
+        self.assertEqual(self.api.await_count,1)
+        self.hear('Now show Export')
+        await self.c.claude.task
+        self.assertEqual(self.sent()[-1]['delegation_id'],'second')
+        self.assertIn('Now show Export',self.api.call_args.kwargs['messages'][0]['content'][0]['text'])
+        self.assertEqual(self.api.await_count,2)
+
+    async def test_expired_signal_never_claims_speech(self):
+        self.api.return_value=answer()
+        await self.start()
+        with patch.object(worker,'LEAD',0):
+            self.start('old')
+        self.hear('Another request')
+        self.assertIsNone(self.c.claude.task)
+        self.assertEqual(self.api.await_count,1)
+
+    async def test_late_words_stay_with_request(self):
+        self.api.return_value=answer()
+        with patch.object(worker,'SETTLE',1.05):
+            task=self.start()
+            await asyncio.sleep(.32)
+            self.hear(' on the')
+            await asyncio.sleep(1)
+            self.hear(' left')
+            await task
+        self.assertEqual(self.api.await_count,1)
+        self.assertIn('Save button on the left',self.api.call_args.kwargs['messages'][0]['content'][0]['text'])
+
+    async def test_progress_rejection_is_local_to_message(self):
+        self.api.return_value=answer()
+        await self.start()
+        for event in self.sent():
+            self.c.message(json.dumps(dict(type='error',error=dict(code='invalid_value',
+                           client_event_id=event['event_id']))))
+        self.assertFalse(self.c.stop.is_set())
+        self.assertTrue(self.c.steer_finish)
+        self.assertFalse(self.c.claude.notices)
+        self.c.message(json.dumps(dict(type='error',error=dict(code='other_error'))))
+        self.assertTrue(self.c.stop.is_set())
+
+    async def test_pending_completion_requires_recheck(self):
+        async def response(*args,**kwargs):
+            self.s.first_input=True
+            self.c.message(json.dumps(dict(type='session.output_transcript.delta',
+                                           delta='The deletion is still in progress.')))
+            return tool('mac_control',dict(actions=[seq.step('finish_task',text='Deleted')]))
+        self.api.side_effect=response
+        await self.start()
+        self.assertTrue(self.c.needs_check())
+        self.assertIn('Pending result',self.sent()[-1]['content'])
+
+    async def test_clarification_after_input(self):
+        async def response(*a,**kw):
+            self.s.first_input=True
+            return answer('Which account?')
+        self.api.side_effect=response
+        await self.start()
+        self.assertEqual(self.sent()[-1]['content'],'Which account?')
+
+    async def test_cache_and_partial_usage(self):
+        async def response(*a,**kw):
+            self.assertEqual(kw['cache_control'],dict(type='ephemeral'))
+            kw['on_partial'](USAGE)
+            raise asyncio.CancelledError
+        self.api.side_effect=response
+        await asyncio.gather(self.start(),return_exceptions=True)
+        self.assertEqual(self.c.estimate.claude_units,claude_price(provider.SONNET,USAGE)[0])
+        self.assertTrue(self.c.estimate.stats(12)['partial'])
+        self.assertFalse(self.c.estimate.pending)
+
+    async def test_recording_stop_does_not_end_sharing(self):
+        self.s.recording=Mock()
+        self.s.recording.active.return_value=False
+        self.hear('Stop')
+        self.hear(' recording')
+        self.api.side_effect=[tool('mac_control',dict(actions=[seq.step('stop_recording')])),answer()]
+        await self.start()
+        self.s.recording.stop_now.assert_called_once()
+        self.assertFalse(self.s.stop.is_set())
+
+    async def test_retry_limit_uses_plain_speech(self):
+        bad=dict(actions=[seq.step('invalid',text='Private window',x=367,y=854)])
+        self.api.side_effect=[tool('mac_control',bad,'first'),tool('mac_control',bad,'second')]
+        await self.start()
+        self.assertTrue(self.s.retry_exhausted)
+        self.assertEqual(self.sent()[-1]['content'],'I could not verify the result. Please check the screen before continuing.')
+
+    async def test_missing_transcript_prompts_recovery(self):
+        await self.c.negotiate(self.offer,'fake','sdp')
+        with patch.object(worker,'LEAD',0):
+            await self.start()
+        self.api.assert_not_called()
+        self.assertIn('clarification',self.sent()[-1]['content'])
+
     async def test_openai_unchanged(self):
         self.s.claude_model=None
         expected=self.s.session()
@@ -228,6 +366,20 @@ class Client(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception,'Anthropic'):
             await self.c.negotiate(self.offer,'fake','sdp')
         self.assertEqual(self.offer.call_count,1)
+
+
+class Streaming(unittest.IsolatedAsyncioTestCase):
+    async def test_sdk_cancel_captures_usage_so_far(self):
+        api=Mock()
+        api.messages.stream.return_value=AsyncMock()
+        stream=api.messages.stream.return_value.__aenter__.return_value
+        stream.get_final_message.side_effect=asyncio.CancelledError
+        stream.current_message_snapshot.usage=Mock()
+        stream.current_message_snapshot.usage.model_dump.return_value=USAGE
+        partial=Mock()
+        with self.assertRaises(asyncio.CancelledError):
+            await worker.complete(api,on_partial=partial)
+        partial.assert_called_once_with(USAGE)
 
 
 class Settings(unittest.TestCase):

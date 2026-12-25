@@ -29,27 +29,37 @@ class ActionPanel:
         label(p, 'Action AI', 19, LIGHT, True).place(x=PAD, y=22)
         label(p, 'Switch while muted', 11, MUTED).place(x=PAD+218, y=29)
         self.providers = []
-        for i, name in enumerate(('OpenAI', 'Claude')):
-            b = Button(p, name, lambda on=bool(i): self.select(on), 171, 39)
-            b.place(x=PAD+i*179, y=76)
-            self.providers.append(b)
+        self.home_modes = []
+        for i, name in enumerate(('OpenAI only', 'OpenAI + Claude')):
+            def choose(on=bool(i)):
+                self.select(on)
+            for page, row, y in ((p, self.providers, 76), (panel.home, self.home_modes, 60)):
+                b = Button(page, name, choose, 171, 38, style='secondary')
+                b.place(x=PAD+i*179, y=y)
+                row.append(b)
         self.choices = {}
         label(p, 'Action model', 13, LIGHT, True).place(x=PAD, y=136)
-        label(p, 'Anthropic API key', 13, LIGHT, True).place(x=PAD, y=220)
+        self.details = p = tk.Frame(self.frame, bg=BG)
+        label(p, 'Anthropic API key', 13, LIGHT, True).place(x=PAD, y=0)
         self.key = tk.Entry(p, show='•', font=font(14), relief='flat', bg=PANEL, fg=LIGHT,
                             insertbackground=MINT, exportselection=False, highlightthickness=1,
                             highlightbackground=LINE, highlightcolor=MINT)
-        self.key.place(x=PAD, y=244, width=INNER, height=36)
+        self.key.place(x=PAD, y=24, width=INNER, height=36)
         self.key.insert(0, os.environ.pop('ANTHROPIC_API_KEY', ''))
         self.key.bind('<KeyRelease>', lambda _: self.status())
         self.note = label(p, '', 12, MUTED, wraplength=INNER)
-        self.note.place(x=PAD, y=282, width=INNER, height=39)
+        self.note.place(x=PAD, y=62, width=INNER, height=39)
         self.test = Button(p, 'Test Claude · paid', self.probe, 174, 38, style='secondary')
-        self.test.place(x=PAD, y=324)
-        Button(p, 'Manage saved key', self.manage, 168, 38, style='secondary').place(x=PAD+182, y=324)
-        label(p, 'Test sends one generated image only.', 12, MUTED).place(x=PAD, y=369)
-        self.info = label(p, '', 13, LIGHT, wraplength=INNER)
-        self.info.place(x=PAD, y=396, width=INNER, height=146)
+        self.test.place(x=PAD, y=104)
+        Button(p, 'Manage saved key', self.manage, 168, 38, style='secondary').place(x=PAD+182, y=104)
+        label(p, 'Test sends one generated image only.', 12, MUTED).place(x=PAD, y=149)
+        self.info = label(self.frame, '', 13, LIGHT, wraplength=INNER)
+        self.only = tk.Frame(self.frame, bg=PANEL)
+        for i, (title, model) in enumerate((('Speech and video', 'OpenAI Live'),
+                                             ('View-only drawings', 'OpenAI Terra'),
+                                             ('API key required', 'OpenAI only'))):
+            label(self.only, title, 13, LIGHT, bg=PANEL).place(x=14, y=14+42*i)
+            label(self.only, model, 13, MINT, True, bg=PANEL).place(x=INNER-14, y=14+42*i, anchor='ne')
         self.refresh()
 
     def status(self, message='', warn=False):
@@ -74,7 +84,7 @@ class ActionPanel:
         self.status('Use GlidePilot Start beside the built app to manage the saved key.', True)
 
     def probe(self):
-        if self.testing or self.panel.stop is not None:
+        if not self.claude or self.testing or self.panel.stop is not None:
             return
         key, model = self.key.get().strip(), self.model
         if not provider.valid(key):
@@ -95,13 +105,15 @@ class ActionPanel:
         threading.Thread(target=run, daemon=True).start()
 
     def select(self, claude, model=None):
-        if self.panel.stop is not None:
+        if self.panel.stop is not None or self.testing:
+            self.panel.backend.set(self.model if self.claude else self.openai)
             return
         model = model or self.model
         try:
             provider.save(claude, model)
         except OSError:
             self.panel.backend.set(self.model if self.claude else self.openai)
+            self.panel.notice_text('Could not save the action provider.', True)
             self.status('Could not save the action provider.', True)
             return
         self.invalid = False
@@ -115,8 +127,16 @@ class ActionPanel:
         models = provider.MODELS if self.claude else {m:action_models.LABELS[m] for m in action_models.MENU_CHOICES}
         panel.backend.set(self.model if self.claude else self.openai)
         panel.session_menu.entryconfigure(quick_decisions.MENU, state='disabled' if self.claude else 'normal')
-        for i, button in enumerate(self.providers):
-            button.effect(style='start' if self.claude == bool(i) else 'secondary')
+        for buttons in (self.providers, self.home_modes):
+            for i, button in enumerate(buttons):
+                button.effect(style='start' if self.claude == bool(i) else 'secondary')
+        if self.claude:
+            self.only.place_forget()
+            self.details.place(x=0, y=220, width=INNER+2*PAD, height=174)
+        else:
+            self.details.place_forget()
+            self.only.place(x=PAD, y=226, width=INNER, height=128)
+        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=146)
         for button in (*self.choices.values(), *panel.model_buttons.values()):
             button.destroy()
         panel.model_buttons.clear()
@@ -141,8 +161,8 @@ class ActionPanel:
             'OpenAI handles Live speech and video. Anthropic receives screenshots, recent speech, tool results, '
             'preferences and enabled task context for actions. Claude also handles drawings. Both accounts are billed separately. '
             'No automatic fallback.' if self.claude else
-            'OpenAI handles Live speech, video and actions. View-only drawings use Terra. '
-            'An OpenAI API key is required with either provider. Claude is charged only if you select it or run its test.'))
+            'Only OpenAI receives Live requests. Nothing is sent to Anthropic in this mode. '
+            'Choose OpenAI + Claude to use Claude for drawings and desktop actions while OpenAI handles speech and video.'))
         self.paint()
 
     def paint(self):

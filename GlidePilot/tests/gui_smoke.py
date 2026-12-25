@@ -262,7 +262,10 @@ def run():
                 print('Memory review, independent switch, retention and clear confirmation passed')
             assert panel.detail_switch.winfo_ismapped()
             assert panel.logstate.winfo_reqheight()<=panel.logstate.winfo_height()
-            assert panel.advanced.winfo_y()+panel.advanced.winfo_height()<=panel.settings.winfo_height()
+            if quick_decisions.host.WINDOWS:
+                assert panel.advanced.winfo_y()+panel.advanced.winfo_height()<=panel.settings.winfo_height()
+            else:
+                assert not hasattr(panel,'advanced')
             panel.detail_switch.invoke()
             assert not panel.detailed.get() and not log_details.enabled()
             panel.detail_switch.invoke()
@@ -309,10 +312,12 @@ def run():
                 import action_provider as provider
                 ai=panel.provider
                 root.update()
-                assert panel.settings.winfo_width()>=796 and ai.key.winfo_ismapped()
+                assert panel.settings.winfo_width()>=796 and not ai.key.winfo_ismapped()
+                assert ai.only.winfo_ismapped() and not ai.test.winfo_ismapped()
                 assert ai.key['show'] and panel.key['show']
-                ai.select(True)
+                ai.providers[1].invoke()
                 root.update()
+                assert ai.key.winfo_ismapped() and not ai.only.winfo_ismapped()
                 assert panel.privacy.winfo_reqwidth()<=350
                 assert panel.session_menu.entrycget(quick_decisions.MENU,'state')=='disabled'
                 panel.model_menu.invoke('Haiku 5.5')
@@ -339,6 +344,18 @@ def run():
             root.update()
             assert panel.home.winfo_ismapped()
             if not quick_decisions.host.WINDOWS:
+                ai=panel.provider
+                assert all(b.winfo_ismapped() for b in ai.home_modes)
+                assert [b.text for b in ai.home_modes]==['OpenAI only','OpenAI + Claude']
+                ai.home_modes[1].invoke()
+                assert ai.claude and panel.backend.get()==provider.HAIKU
+                ai.home_modes[0].invoke()
+                assert not ai.claude and panel.backend.get()==action_models.ASTRA
+                ai.key.insert(0,'a')
+                with patch('threading.Thread.start') as start:
+                    ai.probe()
+                    start.assert_not_called()
+                root.update()
                 assert tuple(panel.model_buttons)==action_models.MENU_CHOICES
                 import live_cost,local_flags
                 assert not panel.spend_alert.get()
@@ -363,8 +380,13 @@ def run():
                 assert 'Terra guidance' in panel.billing['text']
                 print('Muted panel Auto, Terra, Sol and Astra buttons, spending alert, layout and persistence passed')
             app.stream.key.delete(0,'end')
-            app.stream.probe.invoke()
+            with patch.object(diagnostics, 'Journal', wraps=diagnostics.Journal) as journal:
+                app.stream.probe.invoke()
             assert 'no_key' in app.stream.log.path.read_text()
+            if not quick_decisions.host.WINDOWS:
+                # log.end purges secrets, so check what was passed at creation.
+                assert journal.call_args.kwargs['secret']==''
+                ai.key.delete(0,'end')
             probe.assert_not_called()
             app.stream.key.insert(0,"fixture")
             app.stream.probe.invoke()
@@ -593,13 +615,30 @@ def run():
                 wait(lambda:panel.stop is None)
             panel.previous()
             root.update()
-            assert app.stream is None and app.compact_panel.winfo_ismapped()
-            app.open_stream()
+            if quick_decisions.host.WINDOWS:
+                assert app.stream is None and app.compact_panel.winfo_ismapped()
+                app.open_stream()
+            else:
+                assert app.stream is panel and not app.compact_panel.winfo_ismapped()
             root.update()
             assert app.stream.win is root and not app.compact_panel.winfo_ismapped()
             assert app.stream.detail_switch.on and app.stream.log_badge['text']
             assert app.stream.speech_switch.on and app.stream.stop is None
             app.stream.close()
+            if not quick_decisions.host.WINDOWS:
+                from app import LivePilot
+                with patch.object(Pilot,'_build',side_effect=AssertionError):
+                    shell=LivePilot(root)
+                    root.update()
+                    assert not hasattr(shell,'compact_panel') and not hasattr(shell,'body')
+                    assert shell.stream.home.winfo_ismapped()
+                    shell.stream.preferences()
+                    shell.stream.escape()
+                    root.update()
+                    assert shell.stream.home.winfo_ismapped()
+                    shell.stream.close()
+                    root.after_cancel(shell.poll_id)
+                print("Mac launch, Settings and Escape stay in Live without legacy dashboards")
             print("Single-window navigation, direct actions and emergency stop passed")
             print("Stream UI, offline probe and muted default passed")
     finally:
