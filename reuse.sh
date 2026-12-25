@@ -13,6 +13,13 @@ cp -cR "$src" "$dst"
 d="$dst/Contents"
 pilot="$d/Resources/pilot"
 /Library/Developer/CommandLineTools/usr/bin/clang -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -Os -arch arm64 -mmacosx-version-min=14.0 macos/main.c -o "$d/MacOS/GlidePilot"
+# Install the pinned Mac SDK wheels into the staged private runtime only.
+site="$d/Resources/runtime/lib/python3.12/site-packages"
+"${PYTHON312:-python3.12}" -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --require-hashes --upgrade --target "$site" -r macos/claude-requirements.txt
+for lib in "$site"/jiter/*.so "$site"/pydantic_core/*.so; do
+    codesign --force --sign - "$lib"
+done
+"$d/Resources/runtime/bin/python3.12" -I -B -c 'import anthropic; assert anthropic.__version__=="2.25.0"'
 cp tests/voice_smoke.py "$pilot/"
 cp *.py "$pilot/"
 cp tests/gui_smoke.py "$pilot/"

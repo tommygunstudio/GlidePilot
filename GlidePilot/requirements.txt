@@ -1,3 +1,4 @@
+anthropic==2.25.0; sys_platform == "darwin"
 Pillow>=10.4,<13
 pyobjc-framework-Quartz>=10.3; sys_platform == "darwin"
 pyobjc-framework-Cocoa>=10.3; sys_platform == "darwin"

@@ -3,6 +3,7 @@ import re
 
 from action_models import TERRA, SOL, ASTRA, short_name
 import host
+from action_provider import HAIKU, SONNET, OPUS
 
 ALERT_FILE = host.DATA / 'spend-alert.txt'
 ALERT_MENU = 'Show alert at estimated $2 per session'
@@ -40,12 +41,27 @@ def price(model, usage):
                        partial='cached_tokens' not in detail or bool(writes and not split))
 
 
+def claude_price(model, usage):
+    """Hundredths of a microdollar. Anthropic reports three disjoint input counts."""
+    base = count(usage['input_tokens'])
+    reads = count(usage.get('cache_read_input_tokens', 0))
+    writes = count(usage.get('cache_creation_input_tokens', 0))
+    output = count(usage['output_tokens'])
+    total = base + reads + writes
+    rates = {HAIKU: (10, 12.5, 1, 50) if total <= 100_000 else (50, 62.5, 5, 250),
+             SONNET: (200, 250, 10, 1000), OPUS: (400, 500, 20, 2000)}
+    units = sum(n*r for n,r in zip((base, writes, reads, output), rates[model]))
+    return units, dict(input_tokens=total, output_tokens=output, cached_tokens=reads,
+                       write_tokens=writes, ordinary_tokens=base)
+
+
 class Estimate:
     def __init__(self, log, alert=False):
         self.log, self.alert = log, alert
         self.seen, self.missing, self.pending = set(), set(), set()
         self.last_model = {}
         self.units = 0
+        self.claude_units = None
         self.partial = False
 
     def observe(self, event, *, worker=0):
@@ -88,10 +104,28 @@ class Estimate:
                 return True
         return False
 
+    def claude(self, model, usage, token, worker):
+        self.pending.discard(token)
+        if token in self.seen:
+            return
+        try:
+            units, info = claude_price(model, usage)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            self.partial = True
+            self.log('cost.missing', provider='anthropic')
+            return
+        self.seen.add(token)
+        self.claude_units = (self.claude_units or 0) + units
+        self.log('cost.usage', provider='anthropic', target=model.split('-')[1], worker=worker, **info)
+
     def stats(self, seconds):
         # Round only the combined total. No stopping or changing the time limit.
         amount = self.units * 60 + seconds * VIDEO_CENTS_PER_MINUTE * 200_000
-        cents = (amount + 6_000_000) // 12_000_000
+        split = {}
+        if self.claude_units is not None:
+            split = dict(openai=amount/1_200_000_000, claude=self.claude_units/100_000_000)
+            amount += self.claude_units * 12
+        cents = int((amount + 6_000_000) // 12_000_000)
         return dict(estimate=f'≈${cents//100}.{cents%100:02d}',
                     partial=self.partial or bool(self.missing or self.pending),
-                    alert=self.alert and amount >= 200 * 12_000_000)
+                    alert=self.alert and amount >= 200 * 12_000_000, **split)

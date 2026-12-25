@@ -2,7 +2,7 @@
 
 | Platform | Source in this checkout | Download |
 | --- | --- | --- |
-| Apple Silicon, macOS 14+ | [0.11.3 build 80](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
+| Apple Silicon, macOS 14+ | [0.11.3 build 81](GlidePilot/README.md) · [Run from source](#run-from-source) | [Build 75 ZIP](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build75/GlidePilot-0.11.3-build75-Apple-Silicon.zip) · [Install](#download-the-mac-app) |
 
 The Mac download includes Demo mode, recording, project and task memory, and conversation search.
 
@@ -17,6 +17,10 @@ Imagine you have a note on your laptop and a folder on a second display. You say
 We want to hear from people who rely on voice or alternative input every day. Tell us one task you want to do, what got in the way and how you would know it worked. A short description in your own words is enough. No code or recordings required.
 
 Good places to start include keyboard and VoiceOver access to **End & mute**, handling natural pauses without losing a task, and checking that an edit took effect across different display sizes. See [contribution ideas and test instructions](CONTRIBUTING.md).
+
+## What’s new in Mac build 81
+
+[Settings → Action AI](GlidePilot/README.md#action-ai-on-mac) lets you choose OpenAI or Claude for Live control and view-only drawings. The wider Settings window has separate masked key fields and paid connection tests. OpenAI remains the default and runs Live speech and video for either choice.
 
 ## What’s new in Mac build 80
 

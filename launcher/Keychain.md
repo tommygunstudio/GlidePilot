@@ -1,7 +1,9 @@
-# Launching with a saved API key
+# Saved API keys on Mac
 
-Open **GlidePilot Start.app** in the 0.11.3 folder. You can drag that launcher to your Dock. Keep it beside the original GlidePilot.app. Launching GlidePilot.app directly skips the saved key.
+Keep **GlidePilot Start.app** beside its matching **GlidePilot.app**. The launcher verifies the app identifier and signed build hash before passing keys. Open GlidePilot Start to load saved keys into a new, muted app instance. Launching the bare app skips this step.
 
-The first save puts the key into the local Keychain under **GlidePilot OpenAI API key** and restarts 0.11.3. Later launches set OPENAI_API_KEY for a new instance of the verified 0.11.3 build. Child processes may inherit this variable. The launcher does not set a Mac-wide login variable or start a paid session. If you opened the bare app first, quit it before opening the launcher.
+- **OpenAI** is required for Live. Use the first-launch prompt, hold Option while opening GlidePilot Start or use **Settings → Manage saved key** by the OpenAI field. Saving can restart GlidePilot. The login Keychain item is **GlidePilot OpenAI API key**.
+- **Anthropic** is optional. Use **Manage saved key** by the Anthropic field to enter it in the launcher's secure prompt. The separate item is **GlidePilot Anthropic API key**. Quit and reopen via GlidePilot Start to load it.
+- Typing into the masked Settings fields applies only to the current run. To keep a key, enter it separately in the corresponding launcher prompt. The launcher passes OPENAI_API_KEY and optionally ANTHROPIC_API_KEY through the process environment. Child processes can inherit environment variables. No Mac-wide login variable is set.
 
-To replace or forget the key, hold Option while opening GlidePilot Start until the management prompt appears. Removing the Keychain entry does not revoke the API key. Quit open copies of GlidePilot to clear their in-memory values.
+Use **Forget Key** in the corresponding prompt to remove only the local saved copy. Quit open instances to clear loaded copies. Revoke a key through its provider if needed. A newly signed launcher may require macOS approval for existing items.

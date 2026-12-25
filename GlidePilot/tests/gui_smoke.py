@@ -81,7 +81,7 @@ def run():
         assert Probe().picture().size==(960,540)
         import tempfile, diagnostics, conversation_recall
         with tempfile.TemporaryDirectory() as tmp, patch.object(diagnostics,'DIRECTORY',Path(tmp)), \
-             patch('live_cost.ALERT_FILE',Path(tmp)/'alert'), patch('stream_panel.CHAT_SWITCH',Path(tmp)/'chat'), patch('conversation_recall.SWITCH',Path(tmp)/'search'),patch('task_memory.SWITCH',Path(tmp)/'remember'), patch('task_memory.FILE',Path(tmp)/'tasks.json'), patch('quick_decisions.DISABLED',Path(tmp)/'quick.txt'), patch('log_details.PREFERENCE',Path(tmp)/'detail.txt'), patch('reply_audio.PREFERENCE',Path(tmp)/'speech.txt'), patch('action_models.PREFERENCE',Path(tmp)/'model.txt'), patch.object(StreamPanel,"devices"), patch("stream_panel.timer_preference",return_value=5) as pref, patch("live_probe.run") as probe:
+             patch('live_cost.ALERT_FILE',Path(tmp)/'alert'), patch('stream_panel.CHAT_SWITCH',Path(tmp)/'chat'), patch('conversation_recall.SWITCH',Path(tmp)/'search'),patch('task_memory.SWITCH',Path(tmp)/'remember'), patch('task_memory.FILE',Path(tmp)/'tasks.json'), patch('quick_decisions.DISABLED',Path(tmp)/'quick.txt'), patch('log_details.PREFERENCE',Path(tmp)/'detail.txt'), patch('reply_audio.PREFERENCE',Path(tmp)/'speech.txt'), patch('action_provider.FILE',Path(tmp)/'provider.json'),patch('action_models.PREFERENCE',Path(tmp)/'model.txt'), patch.object(StreamPanel,"devices"), patch("stream_panel.timer_preference",return_value=5) as pref, patch("live_probe.run") as probe:
             app.open_stream()
             app.stream.win.attributes("-alpha",0.0)
             root.update()
@@ -305,6 +305,33 @@ def run():
                 assert expected in panel.billing['text']
                 if not quick_decisions.host.WINDOWS:assert panel.model_buttons[model].style=='start'
             panel.model_menu.invoke(action_models.LABELS[action_models.ASTRA])
+            if not quick_decisions.host.WINDOWS:
+                import action_provider as provider
+                ai=panel.provider
+                root.update()
+                assert panel.settings.winfo_width()>=796 and ai.key.winfo_ismapped()
+                assert ai.key['show'] and panel.key['show']
+                ai.select(True)
+                root.update()
+                assert panel.privacy.winfo_reqwidth()<=350
+                assert panel.session_menu.entrycget(quick_decisions.MENU,'state')=='disabled'
+                panel.model_menu.invoke('Haiku 5.5')
+                assert provider.load()==(True,provider.HAIKU)
+                assert panel.backend.get()==provider.HAIKU and 'Haiku' in panel.billing['text']
+                ai.key.delete(0,'end')
+                panel.start(False)
+                assert panel.page is panel.settings and panel.stop is None
+                assert 'Anthropic' in ai.note['text']
+                panel.stop=__import__('threading').Event()
+                ai.select(False)
+                panel.choose_model(provider.OPUS)
+                assert panel.backend.get()==provider.HAIKU and provider.load()==(True,provider.HAIKU)
+                panel.stop=None
+                ai.select(False)
+                assert panel.backend.get()==action_models.ASTRA
+                assert provider.load()==(False,provider.HAIKU)
+                assert ai.info.winfo_reqheight()<=ai.info.winfo_height()
+                print('Two-column settings, masked keys, provider persistence and Live lock passed')
             print('Saved intelligence choices and menu synchronization passed')
             panel.time_menu.invoke('No time limit')
             assert panel.minutes.get()==0

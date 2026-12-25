@@ -60,7 +60,7 @@ COUNTERS.update({'detailed','enabled','first_ms'})
 TAGS.update({'progress','result','speaker_error','status','assistant','error'})
 SOURCES.update({'reply_audio','visual_entry','mac_keys'})
 TAGS.update({'middle_click','visual_type'})
-TAGS.update({'astra','terra','sol','luna','custom'})
+TAGS.update({'astra','terra','sol','luna','custom','haiku','sonnet','opus','anthropic','openai'})
 SOURCES.update({'keyboard_sequence','navigation','local_navigation'})
 EVENTS.update({'keyboard.sequence','sequence.step','initial.view','controls.enable'})
 SOURCES.update({'action_sequence','chat_route'})
@@ -253,7 +253,7 @@ class Journal:
                     values={**classify(exc),**values}
                 for k,v in values.items():
                     if k in COUNTERS and type(v) in (bool,int): row[k]=v
-                    if k in ('mode','reason','tool','kind','state','target','stage','code','result','track'):
+                    if k in ('provider','mode','reason','tool','kind','state','target','stage','code','result','track'):
                         if k=='target' and v=='menu bar': v='menubar'
                         row[k]=v if type(v)==str and v in TAGS else 'unknown'
                 if self.detailed:
