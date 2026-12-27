@@ -26,9 +26,22 @@ film.onended=()=>{log('video_complete');started=half=false};
 popup.onclose=()=>{film.pause();film.removeAttribute('src');film.replaceChildren();film.load();document.body.style.overflow=''};
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 $('#close').onclick=()=>popup.close();
+const guideTerms={
+ 'menu-bar':'paper plane overlay settings language mute full app',
+ proactive:'proactive mode goals schedule automatic autonomy trigger event shortcut ai brief folder report',
+ 'voice-goals':'voice goals alert chime speech snooze offline reminders',
+ missions:'missions autonomous automation desktop terra textedit verify',
+ 'sort-copies':'free mission organize organise folders files local sorted',
+ walkthroughs:'walkthroughs arrows numbered lessons floating cards chart palette preview',
+ 'api-key':'keychain credentials',costs:'pricing spend budget limits'
+};
 const search=$('.search input');if(search)search.oninput=()=>{
  let count=0;const q=search.value.trim().toLowerCase();
- document.querySelectorAll('.guides a').forEach(a=>{a.hidden=!a.textContent.toLowerCase().includes(q);if(!a.hidden)count++});
+ document.querySelectorAll('.guides a').forEach(a=>{
+   const words=(a.textContent.replace(/^([0-9]+)/,'$1 ')+' '+(guideTerms[a.dataset.item]||'')).toLowerCase().split(/[^a-z0-9]+/);
+   a.hidden=!q.split(/[^a-z0-9]+/).every(part=>words.some(word=>word.startsWith(part)));
+   if(!a.hidden)count++;
+ });
  $('.none').hidden=count!==0;
 };
 const minutes=$('#minutes');
