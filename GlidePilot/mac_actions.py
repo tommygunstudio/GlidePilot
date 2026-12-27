@@ -56,6 +56,7 @@ if not host.WINDOWS:
         ' For type, chat_draft and visual_type use 1–4096 printable characters on one line. '
         'visual_type must be the only action. Set x,y inside the visibly focused custom editor on Screen or Detail. '
         'No automatic click or submission. For key use f1–f20, numpad0–numpad9, numpadenter, grave, semicolon, quote, equal or backslash as needed.')
+    PROPS['text']['description'] += annotations.GUIDE
 STEP_SCHEMA={'type':'object','properties':PROPS,'required':list(PROPS),'additionalProperties':False}
 MAC_TOOL={'name':'mac_control','type':'function','strict':True,
           'description':'Observe and operate the Mac. Use finish_task only after confirming the goal, task_blocked only for a real blocker, stop_task on a stop request, end_sharing to disconnect and mute. Use Frontmost for these. Send 1–8 ordered actions per call. Combine known steps, such as focus_window, click, key, type, key. Return one image at the end. Stop and finish actions must stand alone. navigate runs bounded navigation in the front window. scroll_run repeats up to 12 times at a visible front window point.',
@@ -78,7 +79,7 @@ def validate(a):
     if not isinstance(a,dict) or set(a)-{'risk','reason'}!=set(PROPS) or a['kind'] not in KINDS: raise ValueError
     # Older local fixtures include unused metadata. Never evaluate model rationale.
     a=dict(a,risk='routine',reason='Live tool call')
-    for k,n in [('app',96),('text',LIVE_TEXT_LIMIT if a['kind'] in ('type','visual_type','chat_draft','show_drawing') else 1400),('reason',180)]:
+    for k,n in [('app',96),('text',LIVE_TEXT_LIMIT if a['kind'] in ('type','visual_type','chat_draft','show_drawing','replace_drawing') else 1400),('reason',180)]:
         if not isinstance(a[k],str) or len(a[k])>n or not a[k].isprintable() and a[k]: raise ValueError
     if not norm(a['app']) or re.search(r'[/\\:]|^[-.]|\.\.',a['app']) or norm(a['app'])=='glidepilot': raise ValueError
     for k in ('x','y','delta'):

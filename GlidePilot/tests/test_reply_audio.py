@@ -60,6 +60,18 @@ class Playback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sd.OutputStream.return_value.close.call_count,2)
         self.sd.InputStream.assert_not_called()
 
+    async def test_barge_in_discards_partial_and_queued_audio(self):
+        self.speaker.enable(True)
+        await self.source.tick(None)
+        self.source.output(frame(11))
+        self.source.output(frame(22))
+        self.assertTrue((self.render(100)==11).all())
+        self.source.input_activity(time.monotonic(), new_turn=True)
+        self.assertFalse(self.render(100).any())
+        self.source.output(frame(33))
+        self.assertTrue((self.render(300)==33).all())
+        self.sd.OutputStream.assert_called_once()
+
     async def test_headset_rate_and_silence_on_underrun(self):
         self.sd.query_devices.return_value = dict(default_samplerate=16000,max_output_channels=1)
         self.speaker.enable(True)

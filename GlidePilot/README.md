@@ -1,12 +1,80 @@
-# GlidePilot 0.11.3 build 85 for macOS
+# GlidePilot Build 100 for macOS
 
-> [Download build 85 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 100 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
-[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/v0.11.3-build85) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt)
+[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt)
+
+## Reminder alerts
+
+In **Proactive Mode → Alerts**, switch speech, chime and floating alerts on or off separately. The Mac reads reminder text aloud by default, independently of Live spoken replies. Avoid private text if others are nearby. The alert uses the current system output and volume. No paid API, cloud voice or notification permission is needed.
+
+Choose a repeat interval from 1 to 60 minutes or turn repeats off. Snooze defaults to five minutes and survives a restart. Dismissing the alert clears this occurrence and keeps the next regular date. With multiple reminders use **Next**. With floating alerts off, snooze or dismiss from the goal details. Long text is abbreviated in the alert and spoken preview. Open the goal for the full text.
+
+Keep **Watch goals** on and GlidePilot open. The alert waits while the Mac is locked, Voice goals is listening, Live or MCP is active, or a task is running. Say “stop listening” after confirming a local voice reminder. After restart, outstanding reminders can alert again. Muting all three channels leaves the due count visible.
+
+## Voice goals
+
+Open **Proactive Mode → Voice goals** for local English commands. This uses the selected microphone and the bundled recognizer. No API key or desktop control is needed. Leave this screen to stop listening, or wait two minutes without speaking.
+
+- Say “Remind me in ten minutes to stretch” or “Remind me daily at nine AM to plan my day.” Relative times round up to the next whole minute.
+- Review the schedule. Within 75 seconds, say “confirm goal” in a separate turn or click **Confirm goal**. Say “cancel goal” or click **Cancel** before making a different request. Creating a goal turns on Watch goals for all saved goals.
+- If a phrase is unclear or audio drops out, the preview stays open for the rest of those 75 seconds. Repeat the full phrase. Leaving Voice goals cancels the preview.
+- When the preview offers “save reminder”, that phrase and the exact transcriptions “confirm go”, “confirm gold” and “confirmed goal” also work. These alternatives apply only to new local reminders that cannot restart other schedules. Automatic work still requires **Confirm automatic goal**.
+- Say “list goals” for numbers, then “reschedule goal one to tomorrow at ten AM”, “pause goal one”, “resume goal one” or “delete goal one”. Confirm each change separately. “Dismiss goal one” clears a due occurrence.
+- Try “remind me when I open Safari to check the news” or “create a brief every hour to check work”. Paid jobs created locally require review before running.
+
+For natural language use **Live goals** (up to 60 seconds, paid) or a regular Live control session. Live goals sends microphone audio to OpenAI with a blank video feed. Terra handles scheduling without desktop tools. Regular Live control uses the selected provider and can also see and operate the desktop. Requested goal details may go to the provider and detailed logging can include speech. View-only sharing does not manage goals.
+
+Review the preview before confirming. Automatic tasks require “confirm automatic goal” and still need the separate Full autonomy switch. Voice commands cannot enable that switch. End Live before scheduled work can run.
+
+## Missions
+
+Open **Proactive Mode → Missions** from the plane menu. The dashboard shows queued work, verified milestones, the next check, recent outcomes and blockers. Open a mission for the plan and evidence. Select **Return Home** for unattended work. **Watch goals** enables monitoring for all saved goals. **Automatic** requires the separate **Full autonomy · until quit** switch. **Ask first** requires approval for each run, including follow-ups. Use the plane menu to stop or disarm. Editing resets the active plan. A blocked run needs review.
+
+### Try a free mission
+
+1. Put a few disposable documents or images in a local folder. Choose **Sort copies** and then **Choose folder**. This fills in the folder change trigger too. Pick **Start now** instead to sort existing files once.
+2. Review the folder and choose **Ask first** or **Automatic**. Save the goal. Enable watching and, for automatic work, full autonomy. Return Home.
+3. For a folder change trigger, add a file. GlidePilot compares top-level names and metadata locally about every 30 seconds. Open the mission to approve if required. Look inside **GlidePilot Sorted** for copies grouped by type. Existing originals and earlier copies stay in place. A changed copy gets a hash suffix. Verification compares file contents before reporting success.
+
+This preset always sorts visible top-level regular files by type, regardless of its title. Choose a small local folder. Each run supports up to 200 files totaling 256 MiB, with up to 1,000 directory entries. Hidden entries, subfolders and symbolic links are excluded. Copies use disk space and may be synced by the folder's storage provider. Removing a mission leaves its files intact.
+
+### Delegate an outcome
+
+1. Choose **New mission**. Specify the app, the outcome, how to recognize success and any limits. For example, “In Notes, create a note titled Weekly plan with three bullet points. Verify that the title appears in the list. Do not share it.” Choose a trigger and autonomy level. Alternatively, in **Voice goals** say “Start a mission to open Notes” or “Create an automatic mission every four hours to check my project status”. Review the details and confirm separately.
+2. Turn on **Control my Mac** and supply an OpenAI key for desktop missions. They can interact with private apps, type and send. Terra receives the objective, relevant progress, recent actions and all displays. Keep sensitive content off screen. The Mac must be unlocked and GlidePilot open. Live and MCP take priority.
+3. GlidePilot plans up to five milestones, saves checkpoints and requests a separate review of a fresh screen before reporting completion. Screen review can be wrong. For a TextEdit save, name the .rtf or UTF-8 .txt file in your goal and leave it focused. GlidePilot checks that the entire editor text matches the local file (up to 1 MiB) before and after review. Only a match flag is added to the request. This checks text only, so verify formatting separately. Missing access or a different document stops verification. The plan and recent results persist locally. On a recurring mission, the last verified outcome informs the next plan. Avoid sensitive goal text.
+4. A run can schedule up to two follow-ups per occurrence for an external dependency or to continue from a checkpoint, 15 minutes to 24 hours later. Uncertain input, interruption or failed verification stops the run for review. A run allows up to nine Terra requests and checks a two-minute deadline between operations. Each run and follow-up uses one slot in the shared rolling AI allowance. Set that allowance to zero to prevent AI runs. Local monitoring makes no AI requests.
+
+## Proactive Mode
+
+Use **Settings → Proactive Mode** or the paper plane menu. Watch goals and full autonomy both start off.
+
+1. Select **New goal** and describe the task. Pick a future local date and time, a daily time, an interval of 15 minutes to 7 days, a file or folder change, or an app coming to the front. Ordinary folder triggers check the directory itself. Sort copies checks top-level files when the watched and sorted folders match. To detect edits to a file, select that file.
+2. Pick a reminder, local folder report, Apple Shortcut, Terra brief or Terra desktop task. For example, choose **Daily** at **09:00**, **Local folder report**, your Downloads folder and **Ask first**.
+3. Save and turn on **Watch goals**. Leave GlidePilot open. Reminders use your alert settings and wait for dismissal. Other tasks use a bell and due count. Open a goal for its activity, approval and dismissal controls. **Notify only** gives an alert without running the action.
+4. For unattended tasks choose **Automatic** on the goal, enable **Full autonomy · until quit** and return to Home. Eligible tasks can run even when the window is hidden. The Mac must be awake and unlocked. Live, MCP and typing tests take precedence. The desktop action also needs **Control my Mac**. Use the plane menu to disarm or stop a task. Double Escape stops a desktop task. Stopping cannot undo work or guarantee an external Shortcut stops.
+
+The local scheduler checks every five seconds, merges missed occurrences and waits at least 15 minutes between automatic runs of an event goal. Events shorter than a check may be missed. Tasks more than 15 minutes overdue need review. Failed or interrupted runs remain blocked for inspection. Watch settings persist. Full autonomy resets at quit. Up to 32 goals and the last five results per goal are stored locally in `~/Library/Application Support/GlidePilot/Proactive/goals.json`. Avoid sensitive text. Delete a goal to remove its reports.
+
+Reminders and folder reports need no AI. Shortcuts run with your privileges and may incur their own charges. AI briefs send the goal and up to 12 KB of an optional text file to OpenAI. AI desktop runs send the goal, prior steps and fresh views of all displays. They can click, type and send in private apps, and the model may make mistakes. Keep sensitive apps closed. These tasks do not open Live or use the microphone. A brief uses one Terra request. Desktop jobs allow eight actions and up to nine Terra requests. The default rolling 24-hour allowance of three AI runs includes failed starts after reservation. Set it to zero to block Proactive AI. It does not cap dollars or affect Live.
+
+## Menu bar and overlay
+
+Build 100 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+
+- **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
+- **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
+- **Full app** restores the familiar window and Dock icon. Closing the window returns to the overlay. To end sharing use **End & mute**. To exit use **Quit GlidePilot**. Recording and draft approvals still require a decision when prompted.
+- The paper plane menu includes microphone selection, spoken replies, desktop control, Action AI, session length, Local Navigation, MCP and other tools. While muted, open **Settings** to manage keys, memory and logs. Choose **Session options** for the device and sharing controls. **Done** closes Settings in overlay mode.
+
+## Live language
+
+Before starting Live, open **Settings → Live language**. English is the default. Choose another language for consistent replies, or **Automatic** to follow the language you speak. The Mac remembers this choice for future sessions in both provider modes. It guides Live replies from the first turn. It does not translate the app interface or guarantee accurate microphone transcription.
 
 ## Action AI on Mac
 
-Choose **OpenAI only** or **OpenAI + Claude** on the muted home screen. The same switch is in **Settings → Action AI**. Select **Done** or press Escape to return home. The old compact and expanded snapshot dashboards are retired. OpenAI handles Live voice and video of all shared displays. Its API key is required even if Claude handles the actions. **Test API** and **Test Claude** are paid tests using generated media.
+Choose **OpenAI only** or **OpenAI + Claude** on the muted home screen. The same switch is in **Settings → Action AI**. Select **Done** or press Escape to close Settings. The old compact and expanded snapshot dashboards are retired. OpenAI handles Live voice and video of all shared displays. Its API key is required even if Claude handles the actions. **Test API** and **Test Claude** are paid tests using generated media.
 
 - **OpenAI only** is the default. Live uses just the OpenAI key. Claude’s key field and paid test stay hidden. Switching modes keeps your saved keys. Auto, Terra, Sol and Astra remain available for control. View-only drawings use Terra.
 - **OpenAI + Claude** shows both masked fields and offers Haiku 5.5, Sonnet 5.6 (initial choice) and Opus 5.6. Enter an Anthropic API key. The selected model handles control or view-only drawings. Auto and Quick decisions are inactive. A failure stops the request without switching providers or replaying uncertain input.
@@ -16,13 +84,21 @@ When Live delegates a request to Claude, Anthropic receives the latest transcrip
 
 OpenAI and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) bill separately. The session shows estimates for both accounts and applies the optional $2 alert to the total. On interruption, GlidePilot immediately revokes action access and waits up to one second for final usage on an open stream. If unavailable, it counts the usage received so far and marks the estimate partial. The final charge can be higher than the partial estimate. Check both dashboards for actual charges.
 
-In mixed mode GlidePilot waits for about a second of quiet before starting a delegated request. An unfinished phrase can wait up to 2.55 seconds. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
+In mixed mode, once Live delegates a clear request, Claude can begin checking the shared screen after 180 ms of quiet in view-only mode or 360 ms with control enabled. This overlaps the first model call with the 1.05-second pause before releasing an answer or action. The timings are local thresholds. Speech recognition, delegation, capture and network time still affect the response. An unfinished phrase can wait up to 2.55 seconds. The rest of a sentence, such as “on the left”, can replace a tentative plan once before any action. Thanks are ignored. A separate command needs its own delegation. Both model calls can incur charges. A correction cancels superseded work. No transcript alone can start a task. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
 
 For a view-only check, leave **Control my Mac** off, enable **Spoken responses** and ask “Show me the Save button with an arrow.” Confirm the annotation points to the right window without a click or focus change. Ask to clear the drawing, repeat on the second display and choose **End & mute**. Ending sharing clears drawings.
 
 ## Local MCP server for Mac
 
 Codex and other local MCP clients can use GlidePilot with Live and the microphone off. No GlidePilot API key is needed. Your agent provider may charge for its own requests and receive window information, control labels, screenshots and tool results. Only approve a client you trust with all your displays and private apps. The client can type, send keyboard shortcuts and submit messages.
+
+### Updates and background helpers
+
+Open **GlidePilot.app** directly after an update. The optional **GlidePilot Start** launcher runs as a menu-bar accessory and reuses the matching app. Only **Full app** requests a regular Dock icon.
+
+Each connected MCP client can start its own background adapter, even for tool discovery. Starting with build 91, the adapter exits when its client closes the pipe, the parent exits or the installed adapter or bundle metadata is replaced. No other client is stopped. Closing the GlidePilot window alone does not close a client’s discovery pipe. End ongoing desktop work before upgrading. If a client reports a disconnected tool, reconnect it or start a fresh chat, then pair again. Inspect any interrupted action before retrying.
+
+For the first update from build 90 or earlier, close old MCP connections in their clients before moving the app. Those older helpers cannot detect a replacement themselves.
 
 ### Setup
 
@@ -59,6 +135,25 @@ One client at a time can use the desktop. After a disconnect or ten idle minutes
 
 Discovery works with the app closed. A client receives desktop access only through the approved local connection. The stdio adapter uses a user-private Unix socket under `~/.glidepilot-mcp`. There is no network listener. The server exposes no direct file, history, memory, API key or shell tools. Desktop control can still reach sensitive material through apps. A client may keep its own logs.
 
+## Numbered walkthroughs
+
+Try “Give me a numbered tour of this window. Point out the sidebar, search field and toolbar, and explain them in order.” Use **Spoken responses** for narration. Ask “Show just one step and wait” for hands-on practice. Both Live providers support walkthroughs with **Control my Mac** off or on.
+
+One request can place two to six labelled arrows on visible targets across displays. GlidePilot checks the whole set against one fresh capture, then reveals the steps in order. The compact bar shows progress alongside the sharing mode. With macOS Reduce Motion enabled, steps appear together. Each arrow uses one of the 16 annotation slots.
+
+A correction replaces the last group together. “Also point to…” adds a mark. Interrupting an unfinished walkthrough discards its partial drawing. Completed guides stay fixed when you switch apps or mute. Say “Clear the annotations” or use the menu to clear all guides. Ending sharing clears them too. Only request a tour of what is already visible. Reveal hidden menus or panels yourself in view-only mode.
+
+## Floating cards and previews
+
+With **Control my Mac** off or on, ask Live to show a short note, a comparison, a palette or a close-up beside your work. Both OpenAI only and OpenAI + Claude support cards. Leave **Spoken responses** on to hear a brief explanation or ask for just the visual. These requests use the same paid guidance or action model as drawings.
+
+- “Summarize this email in a floating card.” Ask for another card to compare two messages.
+- “Show these hours as a bar chart.” Use two to six nonnegative values with short labels.
+- “Preview three colours for a coastal theme.” Each swatch shows its hex value.
+- “Give me a close-up of this toolbar.” The preview is a still crop of the current shared image on one display. Magnifying a small region first can improve clarity. A snapshot stays fixed even if you switch apps.
+
+Cards are click-through and leave the keyboard focus alone. They share the 16-mark limit and clearing behaviour below. Say “Replace that with a card” to correct the most recent Live mark. Say “Clear the annotations” to remove **all** guides or use the menu. **Ending sharing clears everything.** Nothing is inserted into your apps. The overlay is visible to anyone viewing the display and appears in Live video and tool observations. Avoid private material. The preview renderer uses only shared pixels, text and numeric or colour values. It does not fetch images or open links.
+
 ## Show me where
 
 For a lesson, leave **Control my Mac** off and choose **Start sharing · view only**. Turn on **Spoken responses** for narration or switch it off to follow the captions and drawings. Say “Teach me how to export this. Point to the first step and wait for me.” Ask “Did I do that correctly?” when you are ready. For fewer words, ask for an arrow without a label. You can also ask for spoken directions alone.
@@ -69,12 +164,12 @@ The learner controls the Mac. View-only Live needs screen recording and micropho
 
 In either Live mode, try “Show me where the search field is. Circle it and label it Search.” You can ask for an arrow or a short label instead. The assistant uses the current Screen or magnified Detail view. GlidePilot can mark visible shared content including floating palettes, popovers, menus, the Dock and desktop. It checks the display layout, surface and nearby pixels before drawing. It cannot see through excluded GlidePilot controls or override macOS capture and window restrictions. The annotation tools send no input, move no pointer and leave keyboard focus alone. A stale view, covered target or gap between displays needs a fresh observation.
 
-**When Live sharing ends, GlidePilot clears all annotations in both view-only and control sessions.** During sharing, marks stay at fixed screen positions until you explicitly clear them. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. New marks add to existing ones. At 16 marks, further requests are declined without removing any. Muting just the microphone leaves marks in place. A separate MCP disconnect also leaves its marks in place. The rendered ink is visible in Live video and observation images, including magnified views and MCP results. GlidePilot keeps the raw capture separate for input checks. Control windows and settings are still excluded. Existing MCP marks can be shared when a new session starts. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
+**When Live sharing ends, GlidePilot clears all annotations in both view-only and control sessions.** During sharing, marks stay at fixed screen positions until you explicitly clear them. They can point to the wrong thing after you scroll, move a window, switch apps or change Spaces. “Circle it instead” replaces the last Live mark. “Also circle this” adds a mark. Corrections leave other marks in place. Circles fit the estimated size of a control, with extra space for its outline. Complex backgrounds can affect the fit. At 16 marks you can still replace the last Live mark or clear all drawings. Muting just the microphone leaves marks in place. A separate MCP disconnect also leaves its marks in place. The rendered ink is visible in Live video and observation images, including magnified views and MCP results. GlidePilot keeps the raw capture separate for input checks. Control windows and settings are still excluded. Existing MCP marks can be shared when a new session starts. People viewing your display or a separate screen recording may see them. Keep private details out of labels.
 
 Say “Clear the annotations” in Live or choose **Session → Clear annotations** in GlidePilot, including when disconnected. This removes all marks. Escape retains its existing session controls.
 
 - View-only guidance uses the latest image automatically, including zoomed views. The tool takes only `kind`, `x`, `y` and `text`. A placement without an observation first returns a fresh image for the assistant to locate the target. The learner never needs to select a coordinate system.
-- Live with control enabled uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
+- Live with control enabled uses a standalone `show_circle`, `show_arrow` or `show_label` action with `app` set to `Screen` or `Detail`, normalized `x` and `y`, label in `text`, and zero `delta`. For circles, prefix the optional label with `box W H` using the target width and height in the same normalized image coordinates. Use `replace_circle`, `replace_arrow`, `replace_label` or `replace_drawing` for explicit corrections. Use `clear_annotations` alone with `Frontmost`, empty text and zero numbers only on explicit request.
 - An approved MCP client can call `desktop_observe` then `desktop_annotate` with, for example, `{"view":1,"x":250,"y":500,"style":"arrow","label":"Search"}`. Substitute the actual view ID and target. Coordinates run from 0 to 1000 relative to the returned image. The view must be under 12 seconds old and is consumed by the request. This age check applies only before placing a mark. Styles are `circle`, `arrow` and `label`. Use up to 48 printable characters on one line. Text is optional for circles and arrows. Call `desktop_clear_annotations` with `{}` only when asked.
 
 - To sketch, use Live action `show_drawing` with commands in `text`, or MCP style `drawing` with commands in `path` and no label. A 420-point square centers at the selected point and stays within the display. Use up to 256 space-separated commands and 4096 characters. Start with `Mx,y`, draw straight segments with `Lx,y` and cubic curves with `Cx1,y1,x2,y2,x,y`. Coordinates are integers from 0 to 1000 across the square from top left. For example, `M150,850 L500,150 L850,850 L150,850` draws a triangle.
@@ -142,7 +237,7 @@ Local navigation needs the optional English weights under `speech_model/`. A sou
 
 ## Live Mac control
 
-Open **GlidePilot Start.app** to load the saved key. It starts muted. Choose your microphone, enable **Control my Mac** for actions and select **Start sharing**. With GlidePilot in front, Shift–Command–A toggles control and Shift–Command–Return starts sharing. **End & mute** disconnects the stream. Escape works when the panel has focus. While muted the app cannot hear you.
+Open **GlidePilot.app** to load saved keys. It starts muted. Choose your microphone, enable **Control my Mac** for actions and select **Start sharing**. With GlidePilot in front, Shift–Command–A toggles control and Shift–Command–Return starts sharing. **End & mute** disconnects the stream. Escape works when the panel has focus. While muted the app cannot hear you.
 
 During a paid session GPT-Live-1.2 receives the microphone and video of every active display, including private material that is visible on those screens. Your selected action model receives screen images and window geometry. Nearby speech can trigger actions in any app without a local confirmation prompt. **Settings → Test API** uses synthetic media and simulated controls. It still makes a paid call.
 
@@ -288,7 +383,7 @@ While muted, enable **Session → Show alert at estimated $2 per session** for a
 
 If a microphone fails to open, GlidePilot refreshes the device list and retries the selected microphone twice. It looks for a unique input with the same name and can adapt to a new index, rate or audio buffer size. It does not switch to a different named microphone. For a missing input, reconnect the headset and use **Settings → Refresh devices**. The local event `mic.open_failed` records the numeric audio error code when available, the attempt and sample rate.
 
-### Visual interaction in 0.11.3
+### Visual interaction
 
 Speak normally. Live interprets your request and its action model chooses where to click or type. It can inspect a close-up without changing the window or choosing a screen. The model can keep the same close-up through a series of edits. It receives the refreshed region and the number of pixels that changed. The pointer check captures its comparison image at the same scale as the selected view. A click in a background window may activate it first. The model checks the next image for the result. A hidden control, protected field, changed target or missing permission can still prevent an action.
 
@@ -298,11 +393,11 @@ During Mac control, desktop tool results can include fresh compressed screenshot
 
 The driver reports failed actions. The model decides when to recover or finish. The panel shows the current exchange. For a named download, the model can wait locally for the completed file for up to a minute, subject to the session limit. You can interrupt the wait. A finished download still needs a separate action to open it.
 
-### Interruption handling in 0.11.3
+### Interruption handling
 
-Microphone volume never controls input. When a new transcript event arrives after a gap of at least 1.25 seconds, the driver cuts off the earlier worker and its queued actions. A completed task cannot be automatically restarted on the same speech turn. New input also interrupts a navigation sequence within that gap. Stop-like transcript fragments can cancel work immediately. Only timing and interruption flags reach the action driver. A clear continuation can carry forward a short-lived hint about the prior zoom region if keyboard focus still matches. No old image authorizes input after a new delegation. When speech interrupts a tool call, GlidePilot reports the cancellation to Live immediately. Live can then decide whether to continue with a fresh request. Late results from the interrupted task are discarded. If another action arrives for a completed task, the driver reports its cancellation so Live can handle the next request. A pause inside a request can interrupt it. Sound or recognition delays and overlapping speech can still affect this. **End & mute** remains the immediate local stop.
+Microphone volume never controls input. When a new transcript event arrives after a gap of at least 1.25 seconds, the driver cuts off the earlier worker and its queued actions. A completed task cannot be automatically restarted on the same speech turn. New input also interrupts a navigation sequence within that gap. A stop or a correction such as “actually, the other one” can revoke work within that gap. Interruptions discard queued reply audio, including partially played buffers. They cannot undo input already delivered. Only timing and interruption flags reach the action driver. A clear continuation can carry forward a short-lived hint about the prior zoom region if keyboard focus still matches. No old image authorizes input after a new delegation. When speech interrupts a tool call, GlidePilot reports the cancellation to Live immediately. Live can then decide whether to continue with a fresh request. Late results from the interrupted task are discarded. If another action arrives for a completed task, the driver reports its cancellation so Live can handle the next request. A pause inside a request can interrupt it. Sound or recognition delays and overlapping speech can still affect this. **End & mute** remains the immediate local stop.
 
-### Local files and applications in 0.11.3
+### Local files and applications
 
 During Live control the model can search by name, list a folder, inspect metadata, open or reveal an item, launch a specific app, open a document with an app, make folders, copy, move, rename or move an item to Trash. Use ordinary requests such as “Find the most recent PDF in Downloads” and “Put a copy in Documents.” There is no per-step prompt. The user can stop sharing locally. A file change already committed may persist.
 
@@ -341,7 +436,7 @@ Detailed logs are plain text. They can include private speech as text, assistant
 
 ## Find the last session
 
-Open **GlidePilot Start.app** to use your saved key. It opens GlidePilot muted. In the main window, open **Settings** with the gear or ⌘,. **Show logs** selects the current attempt in Finder. After reopening the app, sort by Date Modified and look for the latest file with `"mode":"stream"` in its first line.
+Open **GlidePilot.app** to use your saved keys. It opens GlidePilot muted. In the main window, open **Settings** with the gear or ⌘,. **Show logs** selects the current attempt in Finder. After reopening the app, sort by Date Modified and look for the latest file with `"mode":"stream"` in its first line.
 
 Each press of **Start sharing** or **Settings → Test API** creates a local JSON Lines file in `~/Library/Logs/GlidePilot`. App launches also have their own file for task status and uncaught Python errors. Each line includes the local time, milliseconds from start and build number. If writing fails, the panel shows **Local log unavailable**. Logs are private to your account. GlidePilot prunes them at log creation after seven days or 40 files and stops writing an individual file at 2 MiB for standard logs or 8 MiB for detailed logs.
 
@@ -369,7 +464,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 85` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 100` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -401,7 +496,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 85 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 100 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 ## Isolated desktop check on macOS
 
@@ -439,10 +534,14 @@ Microphone capture has a bounded buffer separate from recognition. Idle gaps are
 
 # Saved API keys on Mac
 
-Keep **GlidePilot Start.app** beside its matching **GlidePilot.app**. The launcher verifies the app identifier and signed build hash before passing keys. Open GlidePilot Start to load saved keys into a new, muted app instance. Launching the bare app skips this step.
+Open **GlidePilot.app** or its matching **GlidePilot Start.app**. Both open the same muted app. GlidePilot reads the two independent, local login Keychain items on launch. The optional launcher checks the app identifier and signed build hash before opening the app.
 
-- **OpenAI** is required for Live. Use the first-launch prompt, hold Option while opening GlidePilot Start or use **Settings → Manage saved key** by the OpenAI field. Saving can restart GlidePilot. The login Keychain item is **GlidePilot OpenAI API key**.
-- **Anthropic** is optional. Select **OpenAI + Claude** in Settings. Use **Manage saved key** by the Anthropic field to enter it in the launcher's secure prompt. The separate item is **GlidePilot Anthropic API key**. Quit and reopen via GlidePilot Start to load it.
-- Typing into the masked Settings fields applies only to the current run. To keep a key, enter it separately in the corresponding launcher prompt. The launcher passes OPENAI_API_KEY and optionally ANTHROPIC_API_KEY through the process environment. Child processes can inherit environment variables. No Mac-wide login variable is set.
+1. While sharing is stopped, open **Settings**. Paste your OpenAI project key in **OpenAI API key** and choose **Save to Keychain**.
+2. For mixed mode, choose **OpenAI + Claude**. Paste the Anthropic key in its own masked field and choose **Save to Keychain** beside **Test Claude**. Saving makes no API calls.
+3. Look for **Saved in your Mac Keychain**. Both keys work immediately. OpenAI only leaves the Anthropic item intact and sends no requests to Anthropic.
 
-Use **Forget Key** in the corresponding prompt to remove only the local saved copy. Quit open instances to clear loaded copies. Revoke a key through its provider if needed. A newly signed launcher may require macOS approval for existing items.
+Unsaved edits apply only to the current run. Clearing a field never deletes the saved item. To replace a key, select its entire contents, paste the new key and save. **Forget key…** asks before removing that provider’s local copy. This cannot revoke the key with its provider.
+
+The item names remain **GlidePilot OpenAI API key** and **GlidePilot Anthropic API key** across updates. A new signature may require macOS approval to access an existing item. If access fails, use **Retry Keychain** after unlocking your Mac. Only approve the expected app. A key previously entered just for one run must be saved once.
+
+Before loading any code, the packaged app checks that its files are unchanged since signing. It refuses to open if they were edited. The packaged app accesses Keychain in process. No saved key goes into launcher arguments, environment variables, preferences or logs. Source runs and diagnostic tests do not automatically read the login Keychain. Explicit environment keys override the corresponding field for that run only.

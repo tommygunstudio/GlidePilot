@@ -81,6 +81,7 @@ def run():
         assert Probe().picture().size==(960,540)
         import tempfile, diagnostics, conversation_recall
         with tempfile.TemporaryDirectory() as tmp, patch.object(diagnostics,'DIRECTORY',Path(tmp)), \
+             patch('live_language.FILE',Path(tmp)/'live-language.txt'), \
              patch('live_cost.ALERT_FILE',Path(tmp)/'alert'), patch('stream_panel.CHAT_SWITCH',Path(tmp)/'chat'), patch('conversation_recall.SWITCH',Path(tmp)/'search'),patch('task_memory.SWITCH',Path(tmp)/'remember'), patch('task_memory.FILE',Path(tmp)/'tasks.json'), patch('quick_decisions.DISABLED',Path(tmp)/'quick.txt'), patch('log_details.PREFERENCE',Path(tmp)/'detail.txt'), patch('reply_audio.PREFERENCE',Path(tmp)/'speech.txt'), patch('action_provider.FILE',Path(tmp)/'provider.json'),patch('action_models.PREFERENCE',Path(tmp)/'model.txt'), patch.object(StreamPanel,"devices"), patch("stream_panel.timer_preference",return_value=5) as pref, patch("live_probe.run") as probe:
             app.open_stream()
             app.stream.win.attributes("-alpha",0.0)
@@ -315,9 +316,39 @@ def run():
                 assert panel.settings.winfo_width()>=796 and not ai.key.winfo_ismapped()
                 assert ai.only.winfo_ismapped() and not ai.test.winfo_ismapped()
                 assert ai.key['show'] and panel.key['show']
+                import live_language
+                assert ai.language_button.winfo_ismapped()
+                assert ai.language_button.text==live_language.load()=='English'
+                def pick_auto(menu, *args):
+                    menu.invoke(live_language.CHOICES.index('Automatic'))
+                with patch.object(tk.Menu,'tk_popup',pick_auto):
+                    ai.language_button.invoke()
+                assert ai.language_button.text==live_language.load()=='Automatic'
                 ai.providers[1].invoke()
                 root.update()
+                assert ai.language_button.text=='Automatic' and ai.language_button.winfo_ismapped()
+                assert ai.info.winfo_reqheight()<=ai.info.winfo_height()
+                assert ai.info.winfo_y()+ai.info.winfo_height()<=ai.language_button.winfo_y()
+                assert ai.language_button.winfo_y()+ai.language_button.winfo_height()<=ai.frame.winfo_height()
                 assert ai.key.winfo_ismapped() and not ai.only.winfo_ismapped()
+                # Exercise the in-process UI path without accessing a real Keychain.
+                store=Mock()
+                store.readKey_.return_value=''
+                store.saveKey_forProvider_.return_value=True
+                for field,prefix in ((ai.openai_field,'sk-proj-'),(ai.anthropic_field,'sk-ant-')):
+                    assert field.button.winfo_ismapped()
+                    field.entry.delete(0,'end')
+                    field.load(store)
+                    value=prefix+'z'*32
+                    field.entry.insert(0,value)
+                    assert field.button.text=='Save to Keychain'
+                    field.button.invoke()
+                    store.saveKey_forProvider_.assert_called_with(value,field.provider)
+                    assert field.saved and field.button.text=='Forget key…'
+                    field.entry.delete(0,'end')
+                    assert not field.saved
+                    store.forgetKey_.assert_not_called()
+                print('Independent OpenAI and Anthropic Save to Keychain controls passed')
                 assert panel.privacy.winfo_reqwidth()<=350
                 assert panel.session_menu.entrycget(quick_decisions.MENU,'state')=='disabled'
                 panel.model_menu.invoke('Haiku 5.5')
@@ -328,6 +359,8 @@ def run():
                 assert panel.page is panel.settings and panel.stop is None
                 assert 'Anthropic' in ai.note['text']
                 panel.stop=__import__('threading').Event()
+                ai.select_language('English')
+                assert ai.language==live_language.load()=='Automatic'
                 ai.select(False)
                 panel.choose_model(provider.OPUS)
                 assert panel.backend.get()==provider.HAIKU and provider.load()==(True,provider.HAIKU)
@@ -336,6 +369,9 @@ def run():
                 assert panel.backend.get()==action_models.ASTRA
                 assert provider.load()==(False,provider.HAIKU)
                 assert ai.info.winfo_reqheight()<=ai.info.winfo_height()
+                ai.select_language('English')
+                assert ai.language==live_language.load()=='English'
+                print('Live language menu, persistence across modes and session lock passed')
                 print('Two-column settings, masked keys, provider persistence and Live lock passed')
             print('Saved intelligence choices and menu synchronization passed')
             panel.time_menu.invoke('No time limit')
@@ -636,6 +672,92 @@ def run():
                     shell.stream.escape()
                     root.update()
                     assert shell.stream.home.winfo_ismapped()
+                    import menu_bar
+                    from types import SimpleNamespace
+                    from threading import Event
+                    with patch.object(menu_bar,'FULL_APP',Path(tmp)/'menu-window.txt'):
+                        shell.install_menu()
+                        bar = shell.bar
+                        s = shell.stream
+                        c = bar.controls
+                        def refresh():
+                            root.after_cancel(bar.timer)
+                            bar.tick(initial=True)
+                            root.update()
+                        def invoke(name):
+                            native = bar.item.menu()
+                            idx = native.indexOfItemWithTitle_(name)
+                            assert idx >= 0 and native.itemAtIndex_(idx).isEnabled(), name
+                            native.performActionForItemAtIndex_(idx)
+                            refresh()
+                        assert not root.winfo_ismapped() and c.window.isVisible()
+                        assert not c.window.canBecomeKeyWindow() and not c.window.canBecomeMainWindow()
+                        assert c.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
+                        assert c.start.acceptsFirstMouse_(None) and not c.window.ignoresMouseEvents()
+                        invoke('Settings…')
+                        assert s.settings.winfo_ismapped()
+                        s.finish_settings()
+                        refresh()
+                        assert not root.winfo_ismapped()
+                        with patch.object(s,'start') as start:
+                            c.start.performClick_(None)
+                            refresh()
+                            start.assert_called_once_with(False,local=False)
+                        bar.dismiss()
+                        s.stop = session = Event()
+                        s.testing = False
+                        s.lock(True)
+                        mic = SimpleNamespace(muted=False,level=0)
+                        mic.set_muted = lambda flag:setattr(mic,'muted',flag)
+                        s.source = SimpleNamespace(mic=mic,cancel=Event())
+                        s.show_status('Listening')
+                        refresh()
+                        # Exercise the real menu and window without registering a
+                        # transient test build as a foreground app in the Dock.
+                        with patch.object(shell.overlay,'clear') as clear, patch.object(bar,'dock_icon') as dock:
+                            c.mic.performClick_(None)
+                            refresh()
+                            assert mic.muted and not session.is_set()
+                            invoke('Full app')
+                            dock.assert_called_with(True)
+                            assert root.winfo_ismapped() and not c.window.isVisible()
+                            assert s.live.winfo_ismapped() and mic.muted and s.stop is session
+                            assert menu_bar.local_flags.enabled(menu_bar.FULL_APP)
+                            invoke('Overlay only')
+                            dock.assert_called_with(False)
+                            assert menu_bar.A.NSApplication.sharedApplication().activationPolicy() == menu_bar.A.NSApplicationActivationPolicyAccessory
+                            assert c.window.isVisible() and not root.winfo_ismapped()
+                            assert not menu_bar.local_flags.enabled(menu_bar.FULL_APP)
+                            assert mic.muted and not session.is_set()
+                            c.mic.performClick_(None)
+                            refresh()
+                            assert not mic.muted and not session.is_set()
+                            clear.assert_not_called()
+                            # A lost clip must be visible, even from the bar.
+                            s.events.put(('clip_result','Stopped. Unable to verify a saved recording.'))
+                            wait(root.winfo_ismapped)
+                            bar.dismiss()
+                            assert not root.winfo_ismapped() and not session.is_set()
+                            s.clip_result = ''
+                            c.stop.performClick_(None)
+                            refresh()
+                            assert session.is_set() and s.source.cancel.is_set()
+                            clear.assert_called_once()
+                            s.events.put(('done',None))
+                            wait(lambda:s.stop is None)
+                            refresh()
+                            clear.assert_called_once()
+                            assert not root.winfo_ismapped() and not c.start.isHidden()
+                            s.warning, s.clip_result = False, 'Stopped. Unable to verify a saved recording.'
+                            s.stop = Event()
+                            s.events.put(('done',None))
+                            wait(lambda:s.stop is None)
+                            assert root.winfo_ismapped() and s.problem and 'Could not verify' in s.notice
+                            s.clip_result = ''
+                            bar.dismiss()
+                        bar.close()
+                        shell.bar = None
+                        print('Menu bar, Settings, full app and overlay, Start, mute, resume, stop and cleanup passed')
                     shell.stream.close()
                     root.after_cancel(shell.poll_id)
                 print("Mac launch, Settings and Escape stay in Live without legacy dashboards")

@@ -1,4 +1,5 @@
 """Explicit live integration checks for two disposable local fixtures."""
+from app_version import MAC_BUILD
 import tempfile
 import threading
 from pathlib import Path
@@ -96,7 +97,7 @@ def run(name,span=False,voice=False):
     def log(message):
         with (folder/'results.txt').open('a') as f:
             print(message, file=f)
-    log('GlidePilot 0.11.3 / '+name)
+    log(f'GlidePilot Build {MAC_BUILD} / {name}')
     session=None
     try:
         if voice:

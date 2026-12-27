@@ -1,7 +1,7 @@
 """One full-duplex WebRTC call. The API key is only used for the SDP exchange."""
 import asyncio, json, math, time, urllib.request, urllib.error, re
 from diagnostics import Journal, recorder
-from intent import boundary
+from intent import boundary, correction
 from intelligence import Router, STATUS
 from goal_context import PENDING, COMPLETE, cue
 from live_cost import Estimate, VIDEO_CENTS_PER_MINUTE
@@ -308,7 +308,8 @@ class Call:
                     if fresh or last is None or now-last>=1.25 or (goal and speaker_changed):
                         self.input_tail=''
                     delta=e['delta']
-                    self.input_tail=(self.input_tail+delta)[-120:]
+                    before=self.input_tail
+                    self.input_tail=(before+delta)[-120:]
                     # Only signals cross this boundary. A caption can inhibit
                     # input, never issue a command, resume, or end a session.
                     halt=(any(boundary(t) in ('stop','mute') for t in (delta,self.input_tail))
@@ -322,12 +323,17 @@ class Call:
                     continuation=bool(re.match(r'^\s*(and|then|also|with|into|to)\b',delta,re.I))
                     # A quick reply can arrive within the normal fragment window.
                     # Preserve the existing handling of a clause joined by "and".
+                    redirect = (getattr(self.source,'delegated_at',None) is not None
+                                and correction(delta,before,now-last if last is not None else 0)
+                                and not (goal and signal=='reaffirm'))
                     if self.claude:
                         self.claude.input_activity(now, delta, speaker_changed)
-                    elif goal and speaker_changed and not continuation:
+                    elif redirect or (goal and speaker_changed and not continuation):
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
                         self.source.input_activity(now,halt=halt,continuation=continuation)
+                    if getattr(self.source,'voice_goals',None) is not None:
+                        self.source.voice_goals.heard(self.source,delta)
                     if self.pending_turn is not None:
                         self.status_followup=bool(STATUS.fullmatch(self.input_tail.strip()))
                         if halt:

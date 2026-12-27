@@ -5,6 +5,27 @@
 #include <string.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
+
+/* All application code is in sealed resources. The running-code check in
+   keychain.m covers only this executable, so check the bundle on disk before
+   any of its Python can load. An edited script could call Keychain itself. */
+static int sealed(void) {
+    SecCodeRef code = NULL;
+    SecStaticCodeRef bundle = NULL;
+    SecRequirementRef requirement = NULL;
+    OSStatus status = SecCodeCopySelf(kSecCSDefaultFlags, &code);
+    if (!status) status = SecCodeCopyStaticCode(code, kSecCSDefaultFlags, &bundle);
+    if (!status) status = SecRequirementCreateWithString(CFSTR("identifier \"local.glidepilot.optic\""),
+                                                         kSecCSDefaultFlags, &requirement);
+    if (!status) status = SecStaticCodeCheckValidity(bundle, kSecCSStrictValidate | kSecCSCheckAllArchitectures,
+                                                     requirement);
+    if (requirement) CFRelease(requirement);
+    if (bundle) CFRelease(bundle);
+    if (code) CFRelease(code);
+    return status == errSecSuccess;
+}
 
 int main(int argc, char **argv) {
     char exe[PATH_MAX], resources[PATH_MAX], base[PATH_MAX], library[PATH_MAX];
@@ -17,6 +38,17 @@ int main(int argc, char **argv) {
             || !realpath(base, resources)) return 1;
     if (snprintf(library, sizeof(library), "%s/runtime/lib/libpython3.12.dylib", resources) >= sizeof(library)
             || snprintf(base, sizeof(base), "%s/runtime/bin/python3.12", resources) >= sizeof(base)) return 1;
+    if (!sealed()) {
+        fprintf(stderr, "GlidePilot was changed after it was signed. Nothing was loaded.\n");
+        if (argc == 1) {
+            CFOptionFlags response;
+            CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL,
+                CFSTR("GlidePilot can’t open"),
+                CFSTR("Its files changed after it was signed. Your saved keys were not read. Install a fresh copy."),
+                CFSTR("OK"), NULL, NULL, &response);
+        }
+        return 1;
+    }
     void *handle = dlopen(library, RTLD_NOW | RTLD_GLOBAL);
     if (!handle) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     int (*python)(int, char **) = dlsym(handle, "Py_BytesMain");

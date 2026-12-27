@@ -27,6 +27,11 @@ class ReplyAudio:
         self.log = recorder(report)
         self.request = self.playing = None
         self.stream = self.converter = None
+        self.epoch = 0
+
+    def interrupt(self):
+        """Drop queued output and any partial audio without reopening the device."""
+        self.epoch += 1
 
     def enable(self, on):
         # A new identity invalidates both queued packets and partial callback
@@ -43,9 +48,13 @@ class ReplyAudio:
             raise ValueError('No audio output')
         packets = deque(maxlen=10)  # About 200 ms at Live packet size.
         tail = None
+        epoch = self.epoch
 
         def render(out, frames, timing, status):
-            nonlocal tail
+            nonlocal tail, epoch
+            if epoch != self.epoch:
+                epoch = self.epoch
+                tail = None
             out.fill(0)
             if request is not self.request or self.stop.is_set():
                 return
@@ -53,7 +62,10 @@ class ReplyAudio:
             while pos < frames:
                 if tail is None or not len(tail):
                     try:
-                        tail = packets.popleft()
+                        packet_epoch, packet = packets.popleft()
+                        if packet_epoch != epoch:
+                            continue
+                        tail = packet
                     except IndexError:
                         break
                 n = min(frames-pos, len(tail))
@@ -111,7 +123,7 @@ class ReplyAudio:
             return
         try:
             for packet in self.converter.resample(frame):
-                self.packets.append(packet.to_ndarray().reshape(-1))
+                self.packets.append((self.epoch, packet.to_ndarray().reshape(-1)))
         except Exception as exc:
             # A playback problem must never disconnect voice input or captions.
             self._failed(request, exc)

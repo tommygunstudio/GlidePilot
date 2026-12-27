@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import action_sequence
 from goal_context import cue
+from intent import correction
 from live_desktop import config
 from test_action_sequence import step
 import test_action_sequence
@@ -36,6 +37,20 @@ class Speech(unittest.TestCase):
         for text in ('Do not proceed', 'He said “make it so”', 'I said stop',
                      'Don’t stop, actually cancel', 'Continue? No, stop', 'Never send it'):
             self.assertNotEqual(cue(text),'reaffirm')
+
+
+class Corrections(unittest.TestCase):
+    def test_only_where_a_phrase_can_start(self):
+        for delta,before,pause in ((' no sound','Tell me why there is',0),(' no sound','Tell me why there is',1),
+                                   (' never finished','the report I',.9),(' actually loads','the page that',.1),
+                                   (' instead','Use the keyboard',.1),(' never loads','Why Safari',.2),
+                                   (' I meant','Tell me what',.1),(" don't need",'the apps I',.9)):
+            self.assertFalse(correction(delta,before,pause),(before,delta))
+        for delta,before,pause in ((' no','Click it,',0),(' No, the other one','Click it',0),(' actually','Click Save.',0),
+                                   (' actually','Click Save',.8),(" don't save it",'Open the file',.1),
+                                   (' the','Click Save no',0),(' other','Click Save actually the',0),
+                                   ('. No','Click Save',0),('Never mind','Click Save',0),('no','',0)):
+            self.assertTrue(correction(delta,before,pause),(before,delta))
 
 
 @unittest.skipIf(sys.platform=='win32','Mac Live only')
@@ -186,6 +201,26 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         self.assertIn('No installation',result)
         self.assertIn('Work was blocked',result)
         self.d.execute.assert_not_called()
+
+    async def test_ordinary_negative_words_do_not_revoke_delegated_work(self):
+        for first,late in (('Tell me why there is',' no sound'),('Open the report I',' never finished'),
+                           ('Find the page that',' actually loads')):
+            self.speech(first)
+            self.delegate()
+            self.event('session.input_transcript.delta',delta=late)
+            self.assertFalse(self.s.cancel.is_set(),late)
+
+    async def test_short_gap_correction_revokes_queued_work_without_a_speaker_change(self):
+        for phrase in ('actually, the other one', 'No, wait', 'I meant the blue one'):
+            self.speech('Click the current button')
+            self.delegate()
+            old = self.s.cancel
+            async with self.s.action_lock:
+                self.f.send(step('click', 'Screen', x=250, y=500))
+                self.event('session.input_transcript.delta', delta=phrase)
+                self.assertTrue(old.is_set())
+            await asyncio.gather(*list(self.c.work))
+            self.assertFalse(self.f.v.posts)
 
     async def test_interrupted_write_stays_unconfirmed(self):
         self.speech('Type into the editor')

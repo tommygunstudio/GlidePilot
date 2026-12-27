@@ -1,6 +1,7 @@
 """GlidePilot native desktop supervisor. All widget operations are on Tk's main thread."""
 from __future__ import annotations
 import io, json, os, platform, queue, threading, time, tkinter as tk
+import app_version
 import navigation
 from annotations import Overlay
 import host
@@ -55,7 +56,7 @@ class Pilot:
         self.check_note=tk.StringVar()
         self.short_note=tk.StringVar()
         self.route_summary=tk.StringVar()
-        self.overlay=Overlay()
+        self.overlay=Overlay(root.after)
         self._build()
         self.approval_label.trace_add("write", self.review_text)
         self.review_text()
@@ -77,7 +78,7 @@ class Pilot:
     def _build(self):
         header=tk.Frame(self.root,bg=BG,padx=18,pady=9);header.pack(fill="x");self.header=header
         ui_text(header,"GLIDEPILOT",19,FG,"bold",bg=BG).pack(side="left")
-        ui_text(header,"  /  desktop control    0.11.3",12,MUTED,bg=BG).pack(side="left",padx=5)
+        ui_text(header,f"  /  desktop control    Build {app_version.WINDOWS_BUILD if host.WINDOWS else app_version.MAC_BUILD}",12,MUTED,bg=BG).pack(side="left",padx=5)
         self.status_badge=ui_text(header,textvariable=self.status,size=11,color=ACCENT,weight="bold",bg=BG)
         self.status_badge.pack(side="right",padx=(12,0))
         ui_text(header,textvariable=self.metric,size=11,color=MUTED,bg=BG).pack(side="right")
@@ -685,14 +686,14 @@ class Pilot:
         self.root.destroy()
 
 class LivePilot:
-    """Mac application window. The historical dashboard is not constructed."""
+    """Mac session owner. Settings and reviews use a normally hidden Tk window."""
     def __init__(self, root):
         from stream_panel import StreamPanel
         from pilot_ui import WIDTH, HEIGHT
         self.root = root
-        self.overlay = Overlay()
+        self.overlay = Overlay(root.after)
         self.top = tk.BooleanVar(value=True)
-        self.mac = self.stream = None
+        self.mac = self.stream = self.bar = None
         self.last_escape = 0
         self.escape_held = False
         self.escape_error = False
@@ -705,6 +706,13 @@ class LivePilot:
         root.geometry(f"{WIDTH}x{HEIGHT}+{max(10,root.winfo_screenwidth()-WIDTH-40)}+65")
         self.poll_id = root.after(40, self.escape_poll)
 
+    def install_menu(self):
+        from menu_bar import MenuBar
+        self.bar = MenuBar(self)
+        self.root.protocol("WM_DELETE_WINDOW", self.bar.dismiss)
+        self.root.createcommand('::tk::mac::Quit', self.close)
+        self.root.bind('<Command-w>', lambda _: self.bar.dismiss() or 'break')
+
     def mac_driver(self):
         if self.mac is None:
             self.mac = host.driver()
@@ -714,6 +722,8 @@ class LivePilot:
         grab = self.root.grab_current()
         if grab:
             grab.winfo_toplevel().lift()
+        elif self.bar and not self.bar.full:
+            self.bar.controls.window.orderFrontRegardless()
         elif self.stream:
             self.stream.restore_controls('dock')
 
@@ -738,6 +748,9 @@ class LivePilot:
 
     def close(self):
         self.root.after_cancel(self.poll_id)
+        if self.bar:
+            self.bar.close()
+            self.bar = None
         if self.stream:
             self.stream.close()
         self.overlay.clear()
@@ -753,12 +766,21 @@ def main(check_chatgpt=False,select_chatgpt=True):
     if not host.WINDOWS and not check_chatgpt:
         try:
             app = LivePilot(root)
+            app.stream.provider.load_saved_keys()
         except Exception as exc:
             diagnostics.current('ui.exception', exc=exc)
             messagebox.showerror('GlidePilot', 'Could not open Live. Check the local diagnostics log.')
             root.destroy()
             return
-        root.deiconify()
+        try:
+            app.install_menu()
+        except Exception as exc:
+            diagnostics.current('ui.exception', exc=exc)
+            # Always leave a way to stop and quit if AppKit is unavailable.
+            import AppKit as A
+            A.NSApplication.sharedApplication().setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
+            root.deiconify()
+            app.stream.notice_text('Menu bar unavailable. Using window controls.', True)
         root.mainloop()
         return
     app=Pilot(root)

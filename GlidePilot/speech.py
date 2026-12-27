@@ -81,7 +81,8 @@ class Decoder:
 
 class Microphone:
     """All audio work runs off Tk. Sessions and prompt revisions invalidate old input."""
-    def __init__(self):
+    def __init__(self,device_index=None):
+        self.device_index=device_index
         self.events=queue.SimpleQueue()
         self.stop=threading.Event()
         self.revision=0
@@ -126,7 +127,7 @@ class Microphone:
             import sounddevice as sd
             decoder=Decoder()
             if self.stop.is_set(): return
-            device=sd.query_devices(kind="input")
+            device=sd.query_devices(self.device_index,kind="input") if self.device_index is not None else sd.query_devices(kind="input")
             rate=int(device["default_samplerate"])
             self.rate=rate
             # CoreAudio must keep draining while inference, Tk and speech
@@ -150,7 +151,7 @@ class Microphone:
                     epoch+=1
 
             if self.stop.is_set(): return
-            with sd.InputStream(channels=1,dtype="float32",samplerate=rate,latency="high",
+            with sd.InputStream(device=self.device_index,channels=1,dtype="float32",samplerate=rate,latency="high",
                                 blocksize=block,callback=capture) as stream:
                 revision=self.revision
                 seen=0

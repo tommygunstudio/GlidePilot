@@ -1,9 +1,13 @@
 # Saved API keys on Mac
 
-Keep **GlidePilot Start.app** beside its matching **GlidePilot.app**. The launcher verifies the app identifier and signed build hash before passing keys. Open GlidePilot Start to load saved keys into a new, muted app instance. Launching the bare app skips this step.
+Open **GlidePilot.app** or its matching **GlidePilot Start.app**. Both open the same muted app. GlidePilot reads the two independent, local login Keychain items on launch. The optional launcher checks the app identifier and signed build hash before opening the app.
 
-- **OpenAI** is required for Live. Use the first-launch prompt, hold Option while opening GlidePilot Start or use **Settings → Manage saved key** by the OpenAI field. Saving can restart GlidePilot. The login Keychain item is **GlidePilot OpenAI API key**.
-- **Anthropic** is optional. Select **OpenAI + Claude** in Settings. Use **Manage saved key** by the Anthropic field to enter it in the launcher's secure prompt. The separate item is **GlidePilot Anthropic API key**. Quit and reopen via GlidePilot Start to load it.
-- Typing into the masked Settings fields applies only to the current run. To keep a key, enter it separately in the corresponding launcher prompt. The launcher passes OPENAI_API_KEY and optionally ANTHROPIC_API_KEY through the process environment. Child processes can inherit environment variables. No Mac-wide login variable is set.
+1. While sharing is stopped, open **Settings**. Paste your OpenAI project key in **OpenAI API key** and choose **Save to Keychain**.
+2. For mixed mode, choose **OpenAI + Claude**. Paste the Anthropic key in its own masked field and choose **Save to Keychain** beside **Test Claude**. Saving makes no API calls.
+3. Look for **Saved in your Mac Keychain**. Both keys work immediately. OpenAI only leaves the Anthropic item intact and sends no requests to Anthropic.
 
-Use **Forget Key** in the corresponding prompt to remove only the local saved copy. Quit open instances to clear loaded copies. Revoke a key through its provider if needed. A newly signed launcher may require macOS approval for existing items.
+Unsaved edits apply only to the current run. Clearing a field never deletes the saved item. To replace a key, select its entire contents, paste the new key and save. **Forget key…** asks before removing that provider’s local copy. This cannot revoke the key with its provider.
+
+The item names remain **GlidePilot OpenAI API key** and **GlidePilot Anthropic API key** across updates. A new signature may require macOS approval to access an existing item. If access fails, use **Retry Keychain** after unlocking your Mac. Only approve the expected app. A key previously entered just for one run must be saved once.
+
+Before loading Python, the packaged app checks that its files are unchanged since signing. It refuses to open if they were edited. The packaged app accesses Keychain in process. No saved key goes into launcher arguments, environment variables, preferences or logs. Source runs and diagnostic tests do not automatically read the login Keychain. Explicit environment keys override the corresponding field for that run only.

@@ -1,5 +1,5 @@
 """Stream, preferences, and live captions all share the Pilot main window."""
-import asyncio, os, queue, threading, tkinter as tk
+import asyncio, os, queue, threading, time, tkinter as tk
 from live_api import Call, LiveError, DEFAULT_LIMIT, clock_text, video_cost
 from live_desktop import DesktopSource, displays, refresh_audio, action_model
 import action_models
@@ -58,7 +58,10 @@ class StreamPanel:
         self.log=diagnostics.current
         self.stop=self.source=None
         self.live_overlay=None
+        self.activity=None
         self.agent=None
+        self.proactive=None
+        self.goals_only=False
         self.local=False
         self.events=queue.SimpleQueue()
         self.actions=tk.BooleanVar(value=False)
@@ -224,6 +227,10 @@ class StreamPanel:
         if not host.WINDOWS:
             from action_panel import ActionPanel
             self.provider=ActionPanel(self)
+            from proactive_panel import Proactive, MENU as GOALS
+            self.proactive=Proactive(self)
+            self.session_menu.add_command(label=GOALS,command=self.proactive.show)
+            Button(self.settings,GOALS,self.proactive.show,142,34,style='secondary').place(x=155,y=17)
             self.render_memory()
         self.session_menu.add_command(label='Mute microphone',command=self.toggle_mic,state='disabled')
         self.mute_index=self.session_menu.index('end')
@@ -246,7 +253,6 @@ class StreamPanel:
             self.save_key_btn.place(x=PAD+256,y=85)
             self.key.place_configure(width=246)
             self.key_note.configure(text='Key loaded. Clear and save to forget.' if self.key.get() else 'Save key uses Windows Credential Manager.')
-        else: self.key_note.configure(text='Key loaded for this session.' if self.key.get() else 'Open GlidePilot Start to load your saved key.')
         self.switch(self.home)
         self.timer=root.after(80,self.poll)
 
@@ -278,18 +284,18 @@ class StreamPanel:
         self.back=Button(p,'Back',lambda:self.switch(self.home),34,34,icon='back',style='icon')
         self.back.place(x=PAD,y=18)
         label(p,'Settings',19,LIGHT,True).place(x=PAD+48,y=22)
-        label(p,f'{app_version.VERSION} · {app_version.WINDOWS_BUILD if host.WINDOWS else app_version.MAC_BUILD}',12,MUTED).place(x=WIDTH-PAD-67,y=28)
+        label(p,f'Build {app_version.WINDOWS_BUILD if host.WINDOWS else app_version.MAC_BUILD}',12,MUTED).place(x=WIDTH-PAD-67,y=28)
         label(p,'OpenAI API key',13,LIGHT,True).place(x=PAD,y=64)
         self.key=tk.Entry(p,show='•',font=font(14),relief='flat',bg=PANEL,fg=LIGHT,insertbackground=MINT,
                           highlightthickness=1,highlightbackground=LINE,highlightcolor=MINT)
         self.key.place(x=PAD,y=85,width=INNER,height=35)
         if not host.WINDOWS:
             self.key.configure(exportselection=False)
-            Button(p,'Manage saved key',lambda:self.provider.manage(False),154,27,
-                   style='quiet').place(x=PAD+196,y=56)
-        if os.getenv('OPENAI_API_KEY'): self.key.insert(0,os.environ['OPENAI_API_KEY'])
-        self.key_note=label(p,'Open GlidePilot Start to load your saved key.',12,MUTED)
-        self.key.bind('<KeyRelease>',lambda e:self.key_note.configure(text='Key entered for this session.' if self.key.get() else 'Enter your OpenAI project API key.',fg=MUTED))
+        value=os.getenv('OPENAI_API_KEY') if host.WINDOWS else os.environ.pop('OPENAI_API_KEY','')
+        if value:self.key.insert(0,value)
+        self.key_note=label(p,'',12,MUTED)
+        if host.WINDOWS:
+            self.key.bind('<KeyRelease>',lambda e:self.key_note.configure(text='Key entered for this session.' if self.key.get() else 'Enter your OpenAI project API key.',fg=MUTED))
         self.key_note.place(x=PAD,y=124,width=INNER)
         self.probe=Button(p,'Test API',lambda:self.start(True),166,39,style='secondary')
         self.probe.place(x=PAD,y=150)
@@ -329,7 +335,8 @@ class StreamPanel:
             self.mcp_switch.place(x=PAD,y=453)
             label(p,'Any app running as you can control this Mac.',11,WARN).place(
                 x=PAD,y=487,width=INNER,height=16)
-            Button(p,'Done',lambda:self.switch(self.home),INNER,36,style='secondary').place(x=PAD,y=508)
+            Button(p,'Session options',lambda:self.switch(self.home),172,36,style='secondary').place(x=PAD,y=508)
+            Button(p,'Done',self.finish_settings,168,36,style='start').place(x=PAD+182,y=508)
         else:
             self.advanced=Button(p,'ChatGPT and local voice',self.previous,tail='next')
             self.advanced.place(x=PAD,y=503)
@@ -562,7 +569,7 @@ class StreamPanel:
                              style='start' if self.demo else 'secondary')
         self.log('demo.enabled',enabled=bool(self.demo))
         if self.demo:
-            self.restore_controls('menu',self.demo.did)
+            if not self.overlay_only():self.restore_controls('menu',self.demo.did)
             self.notice_text('Demo on · Built-in display · Captions visible')
         else:self.notice_text()
 
@@ -678,6 +685,7 @@ class StreamPanel:
         if self.review or not self.stop or self.stop.is_set() or review.done.is_set() or self.page is not self.live:
             review.answer(False)
             return
+        self.review_transient=self.overlay_only() and not self.win.winfo_ismapped()
         self.review=review
         w=review.target
         target=w.label if review.kind=='record_display' else f'{w.name[:28]} · {w.ref} · Display {w.display[0]}'
@@ -703,6 +711,7 @@ class StreamPanel:
         if self.review is None:return
         review,self.review=self.review,None
         self.review_box.place_forget()
+        if self.overlay_only() and self.review_transient:self.p.bar.withdraw()
         if approved and review.kind=='record_display' and self.source:
             self.source.demo_layer=None
             if self.demo and review.target.display[0]==self.demo.did:
@@ -764,6 +773,9 @@ class StreamPanel:
 
     def switch(self,page):
         if self.agent:return
+        if self.proactive and self.proactive.listener and page is not self.proactive.frame:
+            self.proactive.stop_voice()
+        if self.goal_running() and page is not self.proactive.frame:return
         if page is not self.typing_page:self.cancel_typing()
         if self.history is not None and self.page is self.history:
             self.memory_text.configure(state='normal')
@@ -802,7 +814,11 @@ class StreamPanel:
             if self.provider and self.provider.invalid:
                 self.provider.status('Select a provider to repair the saved choice.',True)
             self.permission.effect(text='Microphone privacy settings' if host.WINDOWS else 'Microphone enabled' if not self.permission_needed() else 'Allow microphone')
+    def goal_running(self):
+        return getattr(self,'proactive',None) is not None and self.proactive.running is not None
+
     def start_agent(self, *, auto=False):
+        if self.goal_running():return
         if host.WINDOWS or self.stop or self.agent or self.typing_cancel:return
         if self.page is not (self.settings if auto else self.home):return
         from mcp_panel import AgentPanel
@@ -811,6 +827,7 @@ class StreamPanel:
             if auto:self.switch(self.home)
             self.notice_text('MCP needs screen access and full Mac control.',True)
             return
+        if self.proactive:self.proactive.alerts.suspend()
         agent=AgentPanel(self,driver,auto=auto)
         try:
             agent.start()
@@ -828,6 +845,14 @@ class StreamPanel:
         if self.stop is None and self.page is self.home:
             self.start(False)
 
+    def overlay_only(self):
+        bar=getattr(self.p,'bar',None)
+        return bar is not None and not bar.full
+
+    def finish_settings(self):
+        if self.overlay_only():self.p.bar.dismiss()
+        else:self.switch(self.home)
+
     def preferences(self):
         if self.page is self.editor:return
         if not self.stop: self.switch(self.settings if self.page is self.home else self.home)
@@ -838,13 +863,16 @@ class StreamPanel:
             self.p.toggle_compact()
             self.p.full_geometry='1100x750'
     def escape(self):
+        if self.goal_running():return self.proactive.cancel()
+        if self.proactive and self.page is self.proactive.frame:return self.switch(self.home)
         if self.agent:return self.agent.stop()
         if self.stop: self.end()
         elif self.typing_cancel:self.switch(self.home)
         elif self.page is self.editor: self.cancel_preferences()
         elif self.projects_page is not None and self.page is self.projects_page.frame:self.review_memory()
         elif self.page is self.history:self.switch(self.settings)
-        elif self.page is self.settings: self.switch(self.home)
+        elif self.page is self.settings: self.finish_settings()
+        elif self.overlay_only():self.p.bar.dismiss()
     def hint(self):
         if self.stop: return
         self.tools.effect(on=self.actions.get())
@@ -862,6 +890,9 @@ class StreamPanel:
                    else 'Turn on Spoken responses for narration.'))
         if not self.key.get().strip(): hint='Add your API key in Settings to get started.'
         if self.mic.current()<0 or not self.screens: hint='No input available. Refresh devices in Settings.'
+        if self.proactive:
+            badge=self.proactive.badge
+            self.idle.configure(text='Muted · '+badge if badge else 'Muted')
         self.stats.configure(text=self.notice or hint,fg=WARN if self.problem else MUTED)
     def notice_text(self,value='',warning=False):
         self.notice,self.problem=value,warning
@@ -979,6 +1010,7 @@ class StreamPanel:
                 self.notice_text('Use headphones to keep replies out of your mic.' if on else '')
 
     def toggle_actions(self):
+        if self.goal_running():return
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
             self.actions.set(not self.actions.get())
@@ -1042,9 +1074,12 @@ class StreamPanel:
         if self.testing or not self.source or not self.stop or self.stop.is_set():return
         mic=self.source.mic
         mic.set_muted(not mic.muted)
+        if getattr(self.source,'voice_goals',None):
+            self.source.voice_goals.dialog.pending=None
         self.render_mic(mic.muted)
 
     def lock(self,busy):
+        self.activity=None
         self.live_status='Connecting…'
         self.render_mic(False)
         if busy:
@@ -1071,6 +1106,10 @@ class StreamPanel:
                 self.live_detail=detail
                 detail+=' · '+('Claude '+action_provider.MODELS[self.backend.get()].split()[0]
                                if self.provider and self.provider.claude else action_models.short_name(self.backend.get()))
+            if self.goals_only:
+                self.session_limit=60
+                self.elapsed=False
+                self.live_detail=detail='Voice goals · Terra · Mic only · 60s'
             self.details.configure(text=detail)
             self.render_spoken()
             self.render_detail()
@@ -1078,7 +1117,7 @@ class StreamPanel:
                 self.live_speech.place_forget()
             else:
                 self.live_speech.place(x=PAD,y=430)
-            self.fees.configure(fg=MUTED,text='No API charges' if self.local else 'Est. video cost · Model and tool charges extra')
+            self.fees.configure(fg=MUTED,text='No API charges' if self.local else 'Estimated Live cost · Terra extra' if self.goals_only else 'Est. video cost · Model and tool charges extra')
             if self.testing:
                 self.mute_btn.place_forget()
             else:
@@ -1088,6 +1127,8 @@ class StreamPanel:
             self.stop_btn.effect(w=width,text='End test' if self.testing else 'End & mute')
             self.stop_btn.place(x=WIDTH-PAD-width,y=484)
             self.switch(self.live)
+            if self.overlay_only() and not self.testing and not self.goals_only:
+                self.p.bar.withdraw()
         else:
             self.switch(self.home)
             text=' '.join(self.summary.split())
@@ -1097,9 +1138,10 @@ class StreamPanel:
                     text=('Muted · '+('Partial ' if self.estimate_partial else '')+
                           'estimate '+self.cost['text']+' · Tools and Decisions extra')
             if len(text)>78: text=text[:75]+'…'
+            clip_failed=bool(self.clip_result) and not self.clip_result.startswith('Verified')
             if self.clip_result and not self.warning:
-                text='Clip saved in Movies/GlidePilot.' if self.clip_result.startswith('Verified') else 'Could not verify a saved clip.'
-            self.notice_text(text or ('Test ended' if self.testing else 'Sharing ended'),self.warning)
+                text='Could not verify a saved clip.' if clip_failed else 'Clip saved in Movies/GlidePilot.'
+            self.notice_text(text or ('Test ended' if self.testing else 'Sharing ended'),self.warning or clip_failed)
 
     def show_logs(self):
         import subprocess
@@ -1132,7 +1174,8 @@ class StreamPanel:
         else:
             self.events.put(('mic_grant',not self.permission_needed()))
 
-    def start(self,test,*,local=False):
+    def start(self,test,*,local=False,goals_only=False):
+        if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
         if self.agent:return
         if self.stop or self.typing_cancel:return
         if self.page is self.editor:return
@@ -1140,10 +1183,13 @@ class StreamPanel:
             self.switch(self.home)
             self.notice_text(f'Enable {host.CONTROL} for local navigation.',True)
             return
+        if goals_only and (test or local or not self.proactive or not self.proactive.store or self.proactive.error):
+            return
+        self.goals_only=goals_only
         self.local=local
         key='' if local else self.key.get().strip()
-        claude=self.provider and self.provider.claude and not (test or local)
-        if self.provider and self.provider.invalid and not (test or local):
+        claude=self.provider and self.provider.claude and not (test or local or goals_only)
+        if self.provider and self.provider.invalid and not (test or local or goals_only):
             self.provider.open()
             return
         anthropic_key=self.provider.key.get().strip() if self.provider else ''
@@ -1159,7 +1205,7 @@ class StreamPanel:
             return
         secrets=(key,anthropic_key) if action_provider.valid(anthropic_key) else key
         log=self.log=diagnostics.Journal('local' if local else 'probe' if test else 'stream',
-            control=self.actions.get(),test=test,detailed=self.detailed.get(),secret=secrets)
+            control=self.actions.get() and not goals_only,test=test,detailed=self.detailed.get(),secret=secrets)
         self.logs.effect(text='Show logs  ·  '+log.id if host.WINDOWS else 'Show logs')
         def reject(reason):
             log('preflight.blocked',reason=reason)
@@ -1171,7 +1217,7 @@ class StreamPanel:
             self.key.focus_set()
             return
         try:
-            preferences='' if test or local else instructions.load()
+            preferences='' if test or local or goals_only else instructions.load()
         except (OSError,ValueError):
             reject('preferences')
             self.switch(self.home)
@@ -1179,13 +1225,13 @@ class StreamPanel:
             return
         self.memory_error=''
         memory=None
-        if not (host.WINDOWS or test or local) and self.remember.get():
+        if not (host.WINDOWS or test or local or goals_only) and self.remember.get():
             try:
                 memory=task_memory.History(lambda k,v:self.events.put((k,v)))
             except (OSError,ValueError):
                 self.memory_error='Task memory unavailable. Check Settings.'
         self.testing=test
-        actions=self.actions.get()
+        actions=goals_only or self.actions.get()
         if not test:
             self.refresh_screens()
             if self.mic.current()<0 or not self.screens:
@@ -1195,7 +1241,7 @@ class StreamPanel:
             if not host.WINDOWS:
                 import Quartz as q
                 from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
-                if not q.CGPreflightScreenCaptureAccess():
+                if not goals_only and not q.CGPreflightScreenCaptureAccess():
                     reject('display')
                     self.notice_text('Grant Screen Recording, then quit and reopen this build.',True)
                     q.CGRequestScreenCaptureAccess()
@@ -1213,9 +1259,10 @@ class StreamPanel:
                 reject('display')
                 self.notice_text(str(exc),True)
                 return
+        if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
         self.lock(True)
-        self.show_status('Test card only' if test else 'Starting displays and microphone')
+        self.show_status('Test card only' if test else 'Starting microphone' if goals_only else 'Starting displays and microphone')
         def report(k,v):
             log.panel(k,v)
             self.events.put((k,v))
@@ -1229,7 +1276,10 @@ class StreamPanel:
                 mic=self.inputs[self.mic.current()]
                 log('devices.selected',displays=len(did.layout),mic_index=int(mic[0]))
                 self.source=DesktopSource(driver,did,mic,actions,report,self.stop)
+                self.source.goals_only=goals_only
                 if not local:
+                    if self.provider:
+                        self.source.live_language=self.provider.language
                     self.source.speaker.enable(self.spoken.get())
                     log('speaker.setting',enabled=self.spoken.get())
                 self.source.action_model=self.backend.get()
@@ -1247,7 +1297,10 @@ class StreamPanel:
                 self.source.search_history=bool(memory and actions and self.search_history.get())
                 if actions and not host.WINDOWS and not local:
                     source=self.source
-                    source.model_chat=self.model_chat.get()
+                    if self.proactive.store and not self.proactive.error:
+                        from voice_goals import LiveGoals
+                        source.voice_goals=LiveGoals()
+                    source.model_chat=not goals_only and self.model_chat.get()
                     if self.demo:source.demo_display=self.demo.did
                     log('chat.mode',enabled=source.model_chat)
                     source.approve=lambda kind,w,valid:window_recording.request(source,kind,w,valid)
@@ -1260,6 +1313,11 @@ class StreamPanel:
                 return
         limit=self.session_limit
         def worker():
+            guard=None
+            if goals_only:
+                guard=threading.Timer(60,self.stop.set)
+                guard.daemon=True
+                guard.start()
             try:
                 if test:
                     check=live_probe.run_actions if actions else live_probe.run
@@ -1281,7 +1339,9 @@ class StreamPanel:
                 log('log.end',state='failed')
             else:
                 log('log.end',state='finished')
-            finally: report('done',None)
+            finally:
+                if guard:guard.cancel()
+                report('done',None)
         threading.Thread(target=worker,daemon=True).start()
 
     def clear_live_annotations(self):
@@ -1307,6 +1367,10 @@ class StreamPanel:
                 self.provider.testing=False
                 self.provider.test.configure(state='normal')
                 self.provider.status(*v)
+            if k=='goal_request':self.proactive.receive_live(*v)
+            if k=='goal_receipt':
+                self.action.configure(text=v[:142],fg=MINT)
+                self.answer.configure(text=v[:280])
             if k=='annotation':self.p.overlay.apply(v)
             if k=='typing_result':
                 token,message=v
@@ -1348,6 +1412,10 @@ class StreamPanel:
             if k=='output': self.answer.configure(text=v.strip()[-145:])
             if k=='progress':
                 self.action.configure(text=v,fg=MINT)
+                # Only fixed local strings can reach the compact bar.
+                self.activity=(v,time.monotonic()+5)
+            if k in ('action','error','result','blocked','done'):
+                self.activity=(v,time.monotonic()+1.6) if k=='action' else None
             if k in ('action','error','result','blocked'):
                 self.summary=v
                 self.warning=k in ('error','blocked')
@@ -1357,7 +1425,8 @@ class StreamPanel:
             if k=='recording':self.show_recording(v)
             if k=='clip_result':
                 self.clip_result=v
-                self.restore_controls('clip_end')
+                # The compact bar has no room for the reason a clip was lost.
+                if not self.overlay_only() or not v.startswith('Verified'):self.restore_controls('clip_end')
                 self.action.configure(text=v,fg=MINT if v.startswith('Verified') else WARN)
             if k=='memory_error':self.memory_error=v
             if k=='done':
@@ -1369,8 +1438,12 @@ class StreamPanel:
                     self.rehearsing=False
                     self.session_menu.entryconfigure(demo_panel.MENU,state='normal')
                 self.stop=self.source=None
+                self.goals_only=False
                 self.lock(False)
                 if self.memory_error:self.notice_text(self.memory_error,True)
+                if self.overlay_only() and not self.testing:
+                    if self.problem:self.restore_controls('error')
+                    else:self.p.bar.withdraw()
         if self.source and self.level.winfo_ismapped():
             self.levels=self.levels[1:]+[self.source.mic.level]
             for i,bar in enumerate(self.meter):
@@ -1380,6 +1453,10 @@ class StreamPanel:
         self.timer=self.win.after(80,self.poll)
 
     def end(self):
+        if getattr(self,'proactive',None) and self.proactive.listener:
+            self.proactive.stop_voice()
+            return self.proactive.show()
+        if self.goal_running():return self.proactive.cancel()
         if self.agent:self.agent.stop()
         if self.stop and not self.stop.is_set():
             self.answer_review(False)
@@ -1391,6 +1468,7 @@ class StreamPanel:
         if self.stop:self.clear_live_annotations()
 
     def close(self):
+        if self.proactive:self.proactive.close()
         self.cancel_typing()
         self.end()
         if self.demo:

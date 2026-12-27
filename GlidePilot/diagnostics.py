@@ -105,7 +105,7 @@ TAGS.update({'direct','corroborated','consensus'})
 EVENTS.update({'visual.combined','delegation.finished','delegation.redundant','delegation.notice_error','visual.hover'})
 EVENTS.update({'route.local','navigation.wait','navigation.timeout','cost.context'})
 COUNTERS.update({'instruction_chars','tool_chars','history_chars','project_chars'})
-EVENTS.update({'delegation.waiting','delegation.interrupted','delegation.no_speech','delegation.halted','cost.partial'})
+EVENTS.update({'delegation.revised','delegation.waiting','delegation.interrupted','delegation.no_speech','delegation.halted','cost.partial'})
 EVENTS.update({'visual.overlap','cost.restart','delegation.review'})
 EVENTS.update({'chat.local_focus','outcome.pending','outcome.rechecked','outcome.unconfirmed',
                'navigation.first_delta','navigation.tool_ready'})
@@ -114,7 +114,14 @@ COUNTERS.update({'input_tokens','output_tokens','cached_tokens','write_tokens','
 COUNTERS.update({'pending_tools','shortened','saved'})
 SOURCES.update({'conversation_recall','demo_panel'})
 EVENTS.update({'demo.enabled','demo.restored','demo.error'})
+TAGS.update({'proactive_goals','chime','speech'})
+EVENTS.update({'reminder.shown','reminder.played','reminder.failed','reminder.snoozed','reminder.dismissed'})
 TAGS.update({'project_note','project_lookup','recall_history','goal_check','reaffirm','followup','clarify','continuity'})
+EVENTS.add('annotation.shown')
+COUNTERS.update({'mark_width','mark_height','marks','replaced'})
+TAGS.update({'show_circle','show_arrow','show_label','show_drawing','clear_annotations',
+             'show_walkthrough','replace_walkthrough','show_card','show_preview','replace_card','replace_preview',
+             'replace_circle','replace_arrow','replace_label','replace_drawing','mac_guidance'})
 ERRORS={
     'Another window covers the click. Bring the target to the front.':'covered',
     'Permission to control this app is missing.':'permission_denied',
@@ -238,7 +245,7 @@ class Journal:
                     self.secret=''
                 now=datetime.datetime.now().astimezone().isoformat(timespec='milliseconds')
                 row=dict(time=now,ms=int(1000*(time.monotonic()-self.started)),session=self.id,
-                         version=VERSION,build=WINDOWS_BUILD if WINDOWS else MAC_BUILD,event=event if event in EVENTS else 'unknown')
+                         version=str(WINDOWS_BUILD) if WINDOWS else VERSION,build=WINDOWS_BUILD if WINDOWS else MAC_BUILD,event=event if event in EVENTS else 'unknown')
                 if exc is not None:
                     self.counts['errors']+=1
                     row['exception']=type(exc).__name__ if type(exc).__name__ in {

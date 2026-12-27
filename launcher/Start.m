@@ -17,7 +17,7 @@ static BOOL verified(void) {
     if (![url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:nil] || link.boolValue) return NO;
     SecStaticCodeRef code=NULL; SecRequirementRef req=NULL;
     OSStatus rc=SecStaticCodeCreateWithPath((__bridge CFURLRef)url,kSecCSDefaultFlags,&code);
-    if (!rc) rc=SecRequirementCreateWithString(CFSTR("identifier \"local.glidepilot.optic\" and cdhash H\"2aec6bd36a15c171b5c556b30a5232c898fc4a67\""),0,&req);
+    if (!rc) rc=SecRequirementCreateWithString(CFSTR("identifier \"local.glidepilot.optic\" and cdhash H\"47921890c80faf63ef08d7c0b560ea7ec75a87c3\""),0,&req);
     if (!rc) rc=SecStaticCodeCheckValidity(code,kSecCSStrictValidate|kSecCSCheckAllArchitectures,req);
     if (req) CFRelease(req);
     if (code) CFRelease(code);
@@ -58,6 +58,7 @@ static BOOL valid(NSString *s) {
     return YES;
 }
 static NSAlert *panel(NSString *heading,NSString *detail) {
+    [NSApp activateIgnoringOtherApps:YES];
     NSAlert *a=[NSAlert new]; a.messageText=heading; a.informativeText=detail;
     a.window.level=NSFloatingWindowLevel+1;
     return a;
@@ -70,33 +71,29 @@ static NSRunningApplication *running(void) {
         if ([a.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:destination().URLByResolvingSymlinksInPath.path]) return a;
     return nil;
 }
-static void launch(NSString *key) {
+static void launch(void) {
     if (!verified()) {
-        note(@"GlidePilot 0.11.3 could not be verified",@"Keep this launcher next to the original signed GlidePilot.app. No key was passed to an app.");
+        note(@"GlidePilot could not be verified",@"Keep this launcher next to the original signed GlidePilot.app. No key was passed to an app.");
         return;
     }
     NSWorkspaceOpenConfiguration *cfg=[NSWorkspaceOpenConfiguration configuration];
     cfg.allowsRunningApplicationSubstitution=NO;
-    cfg.createsNewApplicationInstance=YES;
-    NSMutableDictionary *environment=[@{Account:key} mutableCopy];
-    NSString *claude=nil;
-    OSStatus status=loadKey(ClaudeService,&claude);
-    if(status==noErr && valid(claude) && [claude hasPrefix:@"sk-ant-"])
-        environment[ClaudeAccount]=claude;
-    else if(status!=errSecItemNotFound)
-        note(@"Anthropic key unavailable",@"OpenAI Live remains available. Claude needs a valid key in Settings.");
-    cfg.environment=environment;
+    // A direct launch can race the running() check. Reuse that exact app.
+    cfg.createsNewApplicationInstance=NO;
+    cfg.addsToRecentItems=NO;
+    // The verified app reads its own Keychain items, even on direct launch.
     __block BOOL done=NO,ok=NO;
     [[NSWorkspace sharedWorkspace] openApplicationAtURL:destination() configuration:cfg completionHandler:^(NSRunningApplication *app,NSError *err){
         dispatch_async(dispatch_get_main_queue(),^{
-            ok=app!=nil && !err && [app.bundleIdentifier isEqualToString:Bundle];
+            ok=app!=nil && !err && [app.bundleIdentifier isEqualToString:Bundle] &&
+               [app.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:destination().URLByResolvingSymlinksInPath.path];
             done=YES;
         });
     }];
     NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:18];
     while(!done && [limit timeIntervalSinceNow]>0)
         [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
-    if(!ok) note(@"The key is saved",@"GlidePilot could not be opened. Quit GlidePilot and try GlidePilot Start again.");
+    if(!ok) note(@"Could not start GlidePilot",@"GlidePilot could not be opened. Quit GlidePilot and try GlidePilot Start again.");
 }
 static void manageClaude(void) {
     if(!verified()) { note(@"Cannot verify GlidePilot",@"Check the app beside this launcher."); return; }
@@ -105,7 +102,7 @@ static void manageClaude(void) {
     if(rc!=noErr && rc!=errSecItemNotFound) {
         note(@"Keychain access unavailable",@"Unlock the login keychain and try again."); return;
     }
-    NSAlert *a=panel(@"Anthropic API key", @"Save this key in the local login Keychain for future launches. Open GlidePilot Start after quitting GlidePilot to load it. Your current session stays unchanged.");
+    NSAlert *a=panel(@"Anthropic API key", @"Save this key in the local login Keychain for future launches. Reopen GlidePilot to load it. Your current session stays unchanged.");
     NSSecureTextField *field=[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0,0,370,28)];
     field.placeholderString=@"Anthropic API key (sk-ant-…)";
     a.accessoryView=field; a.window.initialFirstResponder=field;
@@ -127,29 +124,30 @@ static void manageClaude(void) {
     NSString *check=nil;
     if(saveKey(ClaudeService,value,current!=nil)!=noErr || loadKey(ClaudeService,&check)!=noErr || ![check isEqualToString:value])
         note(@"Could not verify the saved key",@"Check your login keychain.");
-    else note(@"Anthropic key saved",@"Quit GlidePilot and reopen GlidePilot Start when ready to load it.");
+    else note(@"Anthropic key saved",@"Reopen GlidePilot when ready to load it.");
 }
 
 static void run(BOOL manage) {
     if(!verified()) {
-        note(@"GlidePilot 0.11.3 is missing or changed",@"Place GlidePilot Start beside the original GlidePilot.app from this release.");
+        note(@"GlidePilot is missing or changed",@"Place GlidePilot Start beside the original GlidePilot.app from this release.");
+        return;
+    }
+    NSRunningApplication *old=running();
+    if(!manage) {
+        if(old) [old activateWithOptions:0];
+        else launch();
         return;
     }
     NSString *key=nil;
     OSStatus rc=loadKey(Service,&key);
     if(rc!=errSecSuccess && rc!=errSecItemNotFound) {
-        note(@"Keychain access unavailable",@"Unlock your login keychain or approve GlidePilot Start’s Keychain request, then reopen the launcher.");
+        note(@"Keychain access unavailable",@"Unlock the login keychain or approve GlidePilot Start’s Keychain request, then reopen the launcher.");
         return;
     }
     BOOL exists=rc==errSecSuccess;
-    NSRunningApplication *old=running();
-    if([key hasPrefix:@"sk-ant-"]) key=nil;
-    if(exists && !manage && valid(key) && old) {
-        [old activateWithOptions:0]; return;
-    }
-    if(!exists || manage || !valid(key)) {
-        NSString *detail=@"Enter your OpenAI project key once. GlidePilot Start saves it in your local login Keychain. Use this launcher each time to set OPENAI_API_KEY for GlidePilot 0.11.3. No paid session starts.";
-        if(old) detail=[detail stringByAppendingString:@"\n\nSaving restarts 0.11.3 and ends any current session. Finish your work first."];
+    {
+        NSString *detail=@"Enter your OpenAI project key once. GlidePilot Start saves it in your local login Keychain. GlidePilot loads both saved keys automatically. No paid session starts.";
+        if(old) detail=[detail stringByAppendingString:@"\n\nSaving restarts GlidePilot and ends any current session. Finish your work first."];
         NSAlert *a=panel(exists?@"Manage your GlidePilot key":@"Remember your GlidePilot key",detail);
         NSSecureTextField *field=[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0,0,370,28)];
         field.placeholderString=@"OpenAI project key (sk-…)"; field.allowsEditingTextAttributes=NO;
@@ -179,11 +177,11 @@ static void run(BOOL manage) {
             while(!old.terminated && until.timeIntervalSinceNow>0)
                 [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
             if(!old.terminated) {
-                note(@"Saved in Keychain",@"Finish closing GlidePilot 0.11.3 and open GlidePilot Start to load your saved key.");return;
+                note(@"Saved in Keychain",@"Finish closing GlidePilot and open GlidePilot Start to load your saved key.");return;
             }
         }
     }
-    launch(key);
+    launch();
 }
 static int selftest(void) {
     if(!verified()) {puts("Target validation failed");return 2;}
@@ -211,7 +209,7 @@ int main(int argc,const char **argv) {
             return ok?0:1;
         }
         [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         NSMenu *menu=[NSMenu new],*edit=[NSMenu new];
         NSMenuItem *item=[menu addItemWithTitle:@"Edit" action:nil keyEquivalent:@""];
         item.submenu=edit;
@@ -220,7 +218,6 @@ int main(int argc,const char **argv) {
         [edit addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
         NSApp.mainMenu=menu;
         [NSApp finishLaunching];
-        [NSApp activateIgnoringOtherApps:YES];
         BOOL manage=([NSEvent modifierFlags]&NSEventModifierFlagOption)!=0 || (argc==2 && !strcmp(argv[1],"--manage"));
         if(argc==2 && !strcmp(argv[1],"--manage-claude")) manageClaude();
         else run(manage);

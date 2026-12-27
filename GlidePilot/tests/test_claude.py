@@ -196,6 +196,41 @@ class Client(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(KEY,rows)
                 self.assertNotIn('unlogged',rows)
 
+    async def test_one_guidance_call_for_numbered_tour(self):
+        await self.guidance()
+        self.utterance('Give me a numbered tour of both windows')
+        seen = []
+        def report(kind, request):
+            if kind == 'annotation':
+                seen.extend(m.label for m in (request.mark,*request.more))
+                request.receipt.set_result('Verified 2-step walkthrough shown.')
+        self.s.report = report
+        self.api.side_effect = [tool('mac_guidance',dict(kind='show_walkthrough',x=250,y=500,
+                                                        text='First | 750,500 Second')),answer('First then second.')]
+        await self.start()
+        self.assertEqual(seen,['First','Second'])
+        self.assertEqual(self.api.await_count,2)
+        self.assertEqual(self.offered(),['mac_guidance'])
+        self.assertFalse(self.f.v.posts)
+
+    async def test_view_only_cards_and_previews(self):
+        await self.guidance()
+        self.utterance('Show a card with a color palette')
+        marks = []
+        def report(kind, request):
+            if kind == 'annotation':
+                marks.append(request.mark.card.style)
+                request.receipt.set_result('Verified annotation shown.')
+        self.s.report = report
+        self.api.side_effect = [tool('mac_guidance',dict(kind=k,text=t,x=x,y=y),str(i))
+                                for i,(k,t,x,y) in enumerate([
+                                    ('observe','',0,0),('show_card','Coast | Two colors',250,500),
+                                    ('show_preview','palette | Ocean | #104050 | #55EEFF',750,500)])] + [answer('Shown')]
+        await self.start()
+        self.assertEqual(marks,['note','palette'])
+        self.assertEqual(self.offered(),['mac_guidance'])
+        self.assertFalse(self.f.v.posts)
+
     async def test_view_only_budget_review_has_no_action_tools(self):
         await self.guidance()
         self.hear('Describe the screen')
@@ -435,6 +470,167 @@ class Client(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertEqual(self.api.await_count,1)
         self.assertIn('Save button on the left',self.api.call_args.kwargs['messages'][0]['content'][0]['text'])
+
+    async def test_view_only_plans_early_but_holds_fast_results(self):
+        await self.guidance()
+        self.hear('Show me the Save button')
+        began = asyncio.Event()
+        async def fast(*args, **kw):
+            began.set()
+            return answer('Visible.')
+        self.api.side_effect = fast
+        with patch.object(worker, 'SETTLE', 1.05):
+            task = self.start()
+            await asyncio.wait_for(began.wait(), .9)
+            self.assertFalse(task.done())
+            self.assertFalse(any('commentary' in e['type'] for e in self.sent()))
+            self.hear('stop')
+            await asyncio.gather(task, return_exceptions=True)
+        self.assertFalse(self.f.v.posts)
+        self.assertFalse(any('commentary' in e['type'] for e in self.sent()))
+
+    async def test_late_modifier_replaces_tentative_click_and_counts_both_calls(self):
+        began = asyncio.Event()
+        async def result(*args, **kw):
+            if not began.is_set():
+                began.set()
+                return tool('mac_control',dict(actions=[seq.click()]))
+            return answer('Found the one on the left.')
+        self.api.side_effect = result
+        with patch.object(worker,'SETTLE',1.05):
+            first = self.start()
+            await asyncio.wait_for(began.wait(), .95)
+            self.assertFalse(self.f.v.posts)
+            self.hear(' on the')
+            self.hear(' left')
+            second = self.c.claude.task
+            self.assertIsNotNone(second)
+            self.assertIsNot(first, second)
+            await asyncio.gather(first, return_exceptions=True)
+            await second
+        self.assertEqual(self.latest(), 'Please show me the Save button on the left')
+        self.assertEqual(self.api.await_count, 2)
+        self.assertEqual(self.c.estimate.claude_units, 2*claude_price(provider.SONNET,USAGE)[0])
+        self.assertFalse(self.f.v.posts)
+        self.assertEqual(self.sent()[-1]['content'], 'Found the one on the left.')
+
+    async def test_new_command_cannot_borrow_early_plan(self):
+        with patch.object(worker,'SETTLE',1.05):
+            old = await self.active_request()
+            self.hear('Delete the file')
+            await asyncio.gather(old, return_exceptions=True)
+            self.assertIsNone(self.c.claude.task)
+            self.assertEqual(self.api.await_count, 1)
+            self.assertFalse(self.f.v.posts)
+
+    async def early_plan(self, request, *late):
+        """Deliver late words after the first model call, inside the quiet window."""
+        began = asyncio.Event()
+        async def reply(*args, **kw):
+            began.set()
+            return answer('Here it is.')
+        self.api.side_effect = reply
+        self.api.reset_mock()
+        self.utterance(request)
+        with patch.object(worker,'SETTLE',1.05):
+            first = self.start(f'early-{time.monotonic()}')  # A repeated owner is ignored.
+            await asyncio.wait_for(began.wait(), .95)
+            for delta in late:
+                self.hear(delta)
+            last = self.c.claude.task
+            await asyncio.gather(*(t for t in (first,last) if t), return_exceptions=True)
+        return first
+
+    async def test_thanks_during_early_plan_keeps_the_request(self):
+        for late in ((' thanks',),(' thank',' you'),(' Thank you.',),(' please',' thanks')):
+            with self.subTest(late=late):
+                first = await self.early_plan('Show me the export button',*late)
+                self.assertFalse(first.cancelled())
+                self.assertEqual(self.api.await_count,1)
+                self.assertEqual(self.latest(),'Show me the export button')
+                self.assertEqual(self.sent()[-1]['content'],'Here it is.')
+        self.api.side_effect = None
+        self.api.return_value = answer()
+        self.utterance('Now show Save')
+        await self.start('after')
+        self.assertEqual(self.latest(),'Now show Save')
+
+    async def test_rest_of_sentence_replans_the_whole_phrase(self):
+        for request,late in (('Circle the export',(' button',)),('Open',(' Safari',)),
+                             ('Open the quarterly',(' report',' from',' Monday')),
+                             ('Circle the export.',(' button',)),
+                             ('Show me the button',(' thank',' goodness',' you exist'))):
+            with self.subTest(request=request):
+                first = await self.early_plan(request,*late)
+                self.assertTrue(first.cancelled())
+                self.assertEqual(self.api.await_count,2)
+                self.assertEqual(self.latest(),request+''.join(late))
+                self.assertEqual(self.sent()[-1]['content'],'Here it is.')
+        self.assertFalse(self.f.v.posts)
+
+    async def test_late_command_stop_or_correction_is_not_a_continuation(self):
+        for late in (' Delete the file','. Delete it',' Thanks. Delete the file',' on the left. Delete it',' stop',', no, the other one',
+                     ' scratch that',' thanks stop'):
+            with self.subTest(late=late):
+                first = await self.early_plan('Show me the Save button',late)
+                self.assertTrue(first.cancelled())
+                self.assertIsNone(self.c.claude.task)
+                self.assertEqual(self.api.await_count,1)
+        self.assertFalse(self.f.v.posts)
+
+    async def test_lowercase_command_needs_new_delegation(self):
+        for parts in ((' delete the file',), (' delete',' the file'), (' thanks',' delete the file'),
+                      (' and then send it',), (' actually cancel that one',)):
+            with self.subTest(parts=parts):
+                await self.early_plan('Show me the Save button', *parts)
+                self.assertIsNone(self.c.claude.task)
+                self.assertEqual(self.api.await_count, 1)
+                self.assertFalse(self.f.v.posts)
+
+    async def test_control_name_is_still_a_continuation(self):
+        self.assertFalse(worker.continues('Circle the', ' Delete the file'))
+        for name in (' Save button', ' delete button'):
+            self.assertTrue(worker.continues('Circle the', name))
+            await self.early_plan('Circle the control named', name)
+            self.assertEqual(self.latest(), 'Circle the control named'+name)
+            self.assertFalse(self.f.v.posts)
+
+    async def test_negative_words_mid_sentence_keep_the_prefix(self):
+        self.api.return_value = answer()
+        for i,words in enumerate((('Tell me why there is',' no',' sound'),('Show me the file I',' never',' finished'),
+                                  ('Find the page that',' actually',' loads'))):
+            with self.subTest(words=words), patch.object(worker,'SETTLE',.15):
+                self.utterance(words[0])
+                task = self.start(str(i))
+                await asyncio.sleep(0)
+                for word in words[1:]:
+                    self.hear(word)
+                await task
+                self.assertEqual(self.latest(),''.join(words))
+
+    async def test_split_correction_keeps_its_first_words(self):
+        with patch.object(worker,'SETTLE',1.05):
+            self.utterance('Click the current button')
+            old = self.start()
+            await asyncio.sleep(0)
+            for word in (' actually',' the',' other',' one'):
+                self.hear(word)
+            await asyncio.gather(old,return_exceptions=True)
+            self.assertTrue(old.cancelled())
+            self.api.assert_not_called()
+        self.assertEqual(self.c.claude.request,'actually the other one')
+
+    async def test_redirect_during_quiet_even_without_live_reply(self):
+        with patch.object(worker, 'SETTLE', 1.05):
+            old = self.start()
+            await asyncio.sleep(0)
+            self.hear('Actually, the other button')
+            await asyncio.gather(old, return_exceptions=True)
+            self.assertTrue(old.cancelled())
+            self.api.assert_not_called()
+        self.api.return_value = answer()
+        await self.start('correction')
+        self.assertEqual(self.latest(), 'Actually, the other button')
 
     async def test_progress_rejection_is_local_to_message(self):
         self.api.return_value=answer()

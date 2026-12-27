@@ -25,6 +25,7 @@ class Diagnostics(unittest.TestCase):
         import app_version
         self.log('chat.editor',state='placeholder',message='private suggestion')
         row=self.events('chat.editor')[0]
+        self.assertEqual(row['version'],str(row['build']))
         self.assertEqual(row['build'],app_version.WINDOWS_BUILD if diag.WINDOWS else app_version.MAC_BUILD)
         self.assertEqual(row['state'],'placeholder')
         self.assertNotIn('private suggestion',str(row))

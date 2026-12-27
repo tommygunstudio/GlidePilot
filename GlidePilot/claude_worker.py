@@ -13,7 +13,7 @@ import time
 from uuid import uuid4
 
 import log_details
-from intent import boundary, plain
+from intent import boundary, plain, correction
 from goal_context import cue, PENDING
 
 STEPS = 24
@@ -21,6 +21,10 @@ SECONDS = 90
 USAGE_GRACE = 1.0
 # Keep up to a one-second pause within a delegated utterance. A second
 # delegation may arrive before the first caption of the next request.
+# Start a read-only observation and the first inference during the quiet
+# window. Only a settled request may release a result or dispatch an action.
+PLAN_DELAY = 0.36
+GUIDANCE_DELAY = 0.18
 SETTLE = 1.05
 LEAD = 1.5
 FRAGMENT_WINDOW = SETTLE + LEAD
@@ -39,6 +43,12 @@ TOOL_NAME = re.compile(r'[a-zA-Z_][\w-]{0,63}', re.ASCII)
 PROMISE = re.compile(r"^(?:ok(?:ay)?|sure|yes|alright|certainly)?[\s,!.]*(?:i['’]ll\b|i will\b|let me\b|i['’]m going to\b)",re.I)
 AMBIGUOUS = re.compile(POLITE + r'(?:end (?:the |this )?call|disconnect)' + ENDING)
 UNFINISHED = re.compile(r'\b(?:dont|never|not|to|and|how do i|how can i)$')
+COURTESY = re.compile(r'(?:(?:please|thanks|thank|thank you|cheers)(?: (?:so|so much|very|very much|a|a lot))?(?: |$))*')
+MODIFIER = re.compile(r'^(?:on|in|at|to|from|with|near|above|below|under|of|for|'
+                      r'beside|next to|called|named|using|the|left|right)\b')
+COMMAND = re.compile(r'^(?:open|close|quit|click|press|select|choose|type|write|send|reply|delete|remove|move|copy|'
+                     r'paste|save|show|find|search|go|scroll|play|start|run|record|create|make|draw|circle|tell|read)\b')
+COMMAND_LEAD = re.compile(r'^(?:(?:and|then|now|actually|please|thanks|thank you|can you|could you|would you) )+')
 TRAILING_STOP = re.compile(r'\b(?:stop|cancel|pause|wait)(?: now| please| right there| doing that| that| it)*$')
 
 RULES = (
@@ -50,6 +60,7 @@ RULES = (
     'When using mac_control, finish with finish_task or task_blocked. '
     'Never resume previous work on a stop request. A request to stop recording ends only the clip. '
     'Finish with one short factual sentence for speech, based on verified results. '
+    'For a verified walkthrough, give the voice assistant the short step labels in numerical order. '
     'If blocked, describe the blocker. Do not include credentials or private details.'
 )
 
@@ -124,6 +135,30 @@ def interrupt_only(request):
     return not re.match(
         r'^(?:(?:ok|okay|please|now|hey|actually|just|can you|could you|would you) )*'
         r'(?:stop|pause|cancel|wait)\s+', text)
+
+
+def continues(request, delta):
+    """Late words of the same sentence, never a separate command in the same burst."""
+    if re.search(r'[.!?]\s+\w', delta):
+        return False  # A second sentence needs its own delegation.
+    text = plain(delta)
+    # Caption casing varies. A new imperative needs its own delegation,
+    # even after a courtesy fragment. Keep control names like "the Save button".
+    command = COMMAND_LEAD.sub('', text)
+    if boundary(command) in ('stop', 'mute'):
+        return False
+    if COMMAND.match(command):
+        return bool(command == text
+                    and re.search(r'\b(?:the|a|an|called|named|labelled|labeled)\s*$', request, re.I)
+                    and re.fullmatch(r'\w+(?: (?:button|menu|tab|field|option|icon|link))?', text)
+                    and not re.match(r'\W*[.!?]', delta))
+    if MODIFIER.match(text):
+        return True
+    lead = re.match(r'\W*', delta)[0]
+    if not delta[len(lead):][:1].isupper():
+        return not re.search(r'[.!?]', lead)
+    ended = re.search(r'[.!?][\W_]*$', request+lead)
+    return delta[0].isspace() and not ended
 
 
 def trailing_stop(request):
@@ -217,6 +252,8 @@ class ClaudeWorker:
         self.review_id = None
         self.task = None
         self.halted = False
+        self.draft_until = 0.0
+        self.courtesy = ''
         self.early = None
         self.notified_turn = None
         self.notices = {}
@@ -273,16 +310,44 @@ class ClaudeWorker:
         if claimed and not self.task and tail:
             return
 
+        # A delegated request can acquire late words during the original
+        # quiet window. Retire the tentative plan, keep the full phrase and
+        # reuse its delegation once. Never carry it across a correction,
+        # speaker change, stop, new delegation or any possible input.
+        drafting = (claimed and self.task is not None and now < self.draft_until
+                    and not self.dispatched and not s.first_input and not s.cancel.is_set())
+        # Thanks can arrive as separate words, even after the quiet window.
+        # Hold them so nothing is lost if the sentence carries on instead.
+        if not (claimed and self.task):
+            self.courtesy = ''
+        delta = self.courtesy+delta
+        if (drafting or self.courtesy) and COURTESY.fullmatch(plain(delta)):
+            self.courtesy = delta
+            return
+        self.courtesy = ''
+        redirected = (correction(delta, self.request, now-s.last_input if s.last_input is not None else 0,
+                                 speaker_changed) if self.task else '')
+        # Continue the same sentence, not an unrelated command in the
+        # same burst. Other speech needs a new delegation from Live.
+        revise = (drafting and not redirected and not speaker_changed and not self.early
+                  and continues(self.request, delta) and not interrupt_only(delta)
+                  and not trailing_stop(self.request+delta))
         # Revoke claimed work on the very first delta. The driver generation
         # is a cancellation boundary, not necessarily a sentence boundary.
         # A mid-sentence verb by itself must not discard an unclaimed prefix.
+        redirect = (self.task and not claimed and not unfinished and redirected
+                    and self.request.strip() and not self.halted)
         standalone = (self.request and self.request[-1].isalnum() and delta[0].isalnum()
                       and interrupt_only(delta))
-        separate = claimed or (not unfinished and (standalone or ((speaker_changed or self.late_tail) and not tail)))
+        separate = claimed or redirect or (not unfinished and (standalone or ((speaker_changed or self.late_tail) and not tail)))
         s.input_activity(now, new_turn=bool(separate))
         turn = s.input_turn
         if self.turn != turn:
-            if tail and claimed:
+            if revise:
+                # The earlier generation is cancelled by input_activity.
+                self.cancel()
+                self.call.log('delegation.revised', generation=s.generation)
+            elif tail and claimed:
                 self.late_tail = True
                 self.check_only |= self.dispatched or s.first_input
             elif tail or unfinished:
@@ -294,10 +359,14 @@ class ClaudeWorker:
                 if self.request:
                     self.history.append(('earlier user', self.request[-800:]))
                 self.request = ''
+                delta = redirected or delta
                 self.dispatched = self.check_only = self.late_tail = False
             self.turn = turn
         self.request += delta
         self.halted = interrupt_only(self.request) or trailing_stop(self.request)
+        if revise and not self.halted:
+            self.start(self.owner, revised=True)
+            return
         if self.task and self.active is None:
             # An early delegation can precede the very first word, including
             # "Stop" in "Stop screen sharing". run() still waits for quiet.
@@ -323,7 +392,7 @@ class ClaudeWorker:
         self.task = None
         self.active = None
 
-    def start(self, owner):
+    def start(self, owner, *, revised=False):
         if not isinstance(owner, str) or not owner:
             return
         if self.task and not self.task.done():
@@ -341,7 +410,9 @@ class ClaudeWorker:
         self.early = None
         self.owner = owner
         self.active = self.turn
-        self.task = asyncio.create_task(self.run(owner))
+        self.draft_until = 0.0
+        self.courtesy = ''
+        self.task = asyncio.create_task(self.run(owner, revised))
         self.call.work.add(self.task)
         self.task.add_done_callback(self.call.work.discard)
 
@@ -352,7 +423,7 @@ class ClaudeWorker:
 
     def current(self, gen):
         c, s = self.call, self.source
-        return (c.ready and not c.closed and not c.stop.is_set() and not s.closed
+        return (self.task is asyncio.current_task() and c.ready and not c.closed and not c.stop.is_set() and not s.closed
                 and time.monotonic() < c.deadline and s.generation == gen
                 and self.active == s.input_turn and not self.halted)
 
@@ -407,7 +478,7 @@ class ClaudeWorker:
         self.call.send(dict(type='session.'+kind+'.append', delegation_id=owner,
                             event_id=key, content=text))
 
-    async def run(self, owner):
+    async def run(self, owner, revised=False):
         c, s = self.call, self.source
         gen = None
         try:
@@ -420,15 +491,23 @@ class ClaudeWorker:
                 if self.request.strip():
                     # An early delegation must not turn "Please don't" and
                     # its delayed verb into two independent instructions.
-                    incomplete = UNFINISHED.search(plain(self.request))
-                    if now-s.last_input >= (FRAGMENT_WINDOW if incomplete else SETTLE):
+                    text = plain(self.request)
+                    incomplete = UNFINISHED.search(text)
+                    delay = min(GUIDANCE_DELAY if s.guidance else PLAN_DELAY, SETTLE)
+                    if incomplete:
+                        delay = FRAGMENT_WINDOW
+                    elif (revised or end_sharing(self.request) or AMBIGUOUS.fullmatch(text)
+                          or re.search(r'\b(?:the|a|an|on|in|with|from|into|for|of|or)$', text)):
+                        delay = SETTLE
+                    remaining = s.last_input + delay - now
+                    if remaining <= 0:
                         break
                 elif now >= until:
                     c.log('delegation.no_speech', generation=s.generation)
                     self.append(owner, 'thinking', 'No transcript arrived. Ask for clarification before delegating again.')
                     c.report('blocked', 'No request heard. Please say what you want to do.')
                     return
-                await asyncio.sleep(.04)
+                await asyncio.sleep(min(.04, remaining) if self.request.strip() else .04)
             if (self.task is not asyncio.current_task() or self.active != self.turn
                     or self.turn != s.input_turn or self.claimed == self.turn or self.halted
                     or c.ended_turn() is not None or s.redundant_recovery()
@@ -445,7 +524,8 @@ class ClaudeWorker:
             gen = s.generation
             if not self.current(gen) or s.cancel.is_set():
                 return
-            c.log('delegation.created', generation=gen)
+            self.draft_until = s.last_input + SETTLE
+            c.log('delegation.created', generation=gen, last_input_ms=int(1000*(time.monotonic()-s.last_input)))
             if incomplete or AMBIGUOUS.fullmatch(plain(self.request)):
                 question = ('Could you finish the request?' if incomplete else
                             'Do you mean stop sharing in GlidePilot or end a call in another app?')
@@ -479,7 +559,9 @@ class ClaudeWorker:
 
     async def request_step(self, api, owner, step, **params):
         meter = self.call.estimate
-        token = (owner, step)
+        # A revised first step is a separate billable call under the same owner.
+        token = (owner, self.source.generation, step)
+        deadline = self.draft_until if step == 0 else 0
         worker = self.call.seen_delegations[owner]
         meter.pending.add(token)
 
@@ -505,6 +587,12 @@ class ClaudeWorker:
             partial(None)
             raise
         final(usage)
+        # No model result (including end_sharing) is actionable during
+        # speculation. Cancellation also invalidates the generation in
+        # conversation()/disconnect() if an SDK returns after cancellation.
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
         return reason, assistant['content']
 
     async def disconnect(self, gen, owner):

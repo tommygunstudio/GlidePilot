@@ -2,13 +2,27 @@
 
 **Learn a Mac app by voice, or ask GlidePilot to operate it for you.** GlidePilot is an experimental accessibility app for Apple Silicon Macs. It opens muted. You decide when to share and whether to give it control.
 
-**[Download GlidePilot 0.11.3 build 85 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
+**[Download GlidePilot Build 100 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
 
-[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/v0.11.3-build85) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
+[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## What’s new in build 85
+## What’s new in build 100
 
-Coming from build 75? The Mac app now opens directly into Live. The old compact and expanded dashboards have been retired.
+Use the paper plane in the Mac menu bar to open **Proactive Mode**. Start with **Missions → Sort copies**, choose a small test folder, select **Start now** and **Ask first**, then save. Turn on **Watch goals** and approve the run. Check the new **GlidePilot Sorted** folder. This uses no API and keeps the originals.
+
+| Try this | How it works |
+| --- | --- |
+| [Schedule a goal](https://glidepilot.tommygunstudio.com/proactive.html) | Run a folder report, a Shortcut or an AI brief at a chosen time or when something changes. |
+| [Set a reminder by voice](https://glidepilot.tommygunstudio.com/voice-goals.html) | Use local English recognition, check the preview and confirm. Choose voice, chime and floating alerts independently. |
+| [Sort copies](https://glidepilot.tommygunstudio.com/sort-copies.html) | Group local files by type and verify the copies. |
+| [Delegate a desktop mission](https://glidepilot.tommygunstudio.com/missions.html) | Give Terra a goal and a success condition. Inspect checkpoints, evidence and blockers. Named TextEdit files get an extra saved-text check. |
+| [Learn with visual guides](https://glidepilot.tommygunstudio.com/walkthroughs.html) | Ask for a numbered tour, a floating chart or a close-up while you keep the mouse. |
+
+**Automatic work is optional.** Select Automatic on a goal and enable Full autonomy until quit. Leave the app idle on Home and the Mac awake and unlocked. Check every saved goal first. An AI brief sends text to OpenAI. Desktop work can send all displays and act in private apps. Missions can schedule two follow-ups per occurrence. The AI allowance counts runs, not dollars. [Limits and controls](GlidePilot/README.md#proactive-mode)
+
+The [menu bar overlay](GlidePilot/README.md#menu-bar-and-overlay) opens muted. Choose **Full app** to see the main window. The main app can now save and load [Keychain credentials](launcher/Keychain.md) directly. Choose a [Live language](GlidePilot/README.md#live-language) in Settings. Mixed mode handles pauses and corrections, and MCP adapters detect app replacement.
+
+## Live voice and desktop tools
 
 ### Learn with voice and drawings
 
@@ -51,24 +65,24 @@ Settings has separate masked key fields and paid connection tests. You can switc
 
 ## Download the Mac app
 
-Build 85 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/v0.11.3-build85) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt)
+Build 100 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt)
 
-1. Download **[GlidePilot-0.11.3-build85-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Apple-Silicon.zip)**.
-2. Quit any previous version. Unzip the archive and move the entire **GlidePilot** folder to Applications. Keep both apps together. Open **GlidePilot.app**. The app is signed locally and has no Apple notarization. If macOS blocks the launch, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only proceed if you trust the download.
-3. For Live sessions, enter your OpenAI API key in **Settings**. Add an Anthropic key only for mixed mode. To remember the key across launches, quit GlidePilot and open the optional **GlidePilot Start.app** in the same folder. See the [Keychain guide](launcher/Keychain.md).
+1. Download **[GlidePilot-100-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Apple-Silicon.zip)**.
+2. Finish active work, disconnect MCP clients and quit any previous version. Unzip the archive and move the entire **GlidePilot** folder to Applications. Keep both apps together. Open **GlidePilot.app**. Look for the paper plane in the menu bar. The app is signed locally and has no Apple notarization. If macOS blocks the launch, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only proceed if you trust the download.
+3. For Live sessions, enter your OpenAI API key in **Settings**. Add an Anthropic key only for mixed mode. Choose **Save to Keychain** for each key you want to keep. See the [Keychain guide](launcher/Keychain.md).
 4. Choose a microphone. Grant microphone and screen recording access for sharing. View-only sharing works without full control or Accessibility. Mac control needs additional permission. macOS may request fresh permissions or Keychain approval after updating. Start with a blank document and keep **End & mute** within reach.
 
-To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
+To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
 
 ```sh
 grep 'Apple-Silicon.zip$' SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/v0.11.3-build85/GlidePilot-0.11.3-build85-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
+The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 85`.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 100`.
 
 ```sh
 python3.12 -c 'import tkinter'

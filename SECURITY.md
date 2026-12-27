@@ -14,6 +14,12 @@ On Mac, `~/Library/Application Support/GlidePilot/` contains local settings, cus
 
 Mac recordings in `~/Movies/GlidePilot/` are silent. A full display recording can include private windows, alerts and Demo mode captions. **Mute mic** leaves display sharing, recording and desktop control active. Choose **End & mute** and verify recording has stopped before signing in or entering credentials. In direct chat mode the model can overwrite drafts and submit messages without an additional local prompt.
 
+## Scheduled work
+
+Proactive Mode saves goals, recent results and mission progress in plain text in `~/Library/Application Support/GlidePilot/Proactive/goals.json`. Keep that file private. Reminders can speak aloud. Local Voice goals uses on-device recognition. Live goals sends microphone audio to OpenAI. A brief sends the objective and up to 12 KB of a selected text file. Desktop tasks and missions can send all displays and act in private apps with Live off. Shortcuts run with your privileges. Review their effects first.
+
+Watch goals applies to all saved goals. Full autonomy enables eligible automatic tasks until quit, including recently due work. Use the plane menu to stop a run or disarm automatic work. Ending Live alone does not disarm scheduled tasks. Verify partial results before restarting a blocked task.
+
 ## Reporting a security problem
 
 Use the repository's **Security → Report a vulnerability** option if available. If it is unavailable, open a public issue titled “Private security contact requested” with no technical details. Wait for a maintainer to arrange a private channel. Share only a minimal reproduction using fictional data. If a credential was exposed, revoke it at the provider promptly.

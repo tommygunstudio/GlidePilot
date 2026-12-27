@@ -33,12 +33,13 @@ def build(runtime, dest, compiler):
     binary.parent.mkdir(parents=True)
     pilot.mkdir(parents=True)
     subprocess.run([*compiler, "-Os", "-arch", "arm64", "-mmacosx-version-min=13.0",
-                    str(HERE / "main.c"), "-o", str(binary)], check=True)
-    data = dict(CFBundleName="GlidePilot", CFBundleDisplayName="GlidePilot 0.11.3",
+                    str(HERE / "main.c"), str(HERE / "keychain.m"), "-fobjc-arc",
+                    "-framework", "Foundation", "-framework", "Security", "-o", str(binary)], check=True)
+    data = dict(CFBundleName="GlidePilot", CFBundleDisplayName=f"GlidePilot Build {VERSION['MAC_BUILD']}",
                 CFBundleExecutable="GlidePilot", CFBundlePackageType="APPL",
                 CFBundleIconFile="GlidePilot.icns", CFBundleIdentifier="local.glidepilot.optic",
                 CFBundleShortVersionString=VERSION['VERSION'], CFBundleVersion=str(VERSION['MAC_BUILD']), NSHighResolutionCapable=True,
-                LSMinimumSystemVersion="14.0",
+                LSMinimumSystemVersion="14.0", LSUIElement=True,
                 NSMicrophoneUsageDescription="Use local voice recognition or send microphone audio to OpenAI when you explicitly start Stream.",
                 NSScreenCaptureUsageDescription="Share target window images, or all active displays while streaming to OpenAI.")
     (bundle / "Info.plist").write_bytes(plistlib.dumps(data))

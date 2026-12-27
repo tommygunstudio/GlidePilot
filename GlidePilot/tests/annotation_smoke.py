@@ -24,7 +24,8 @@ def main():
         x, y, w, h = box
         for kind in (*SHOW, 'show_drawing'):
             mark = Mark((did, bool(Q.CGDisplayIsBuiltin(did)), box), (x+w/2, y+h/2), kind,
-                        'M100,100 L900,900' if kind=='show_drawing' else 'Example')
+                        'M100,100 L900,900' if kind=='show_drawing' else ('' if kind=='show_circle' else 'Example'),
+                        (212,28) if kind=='show_circle' else None)
             panel = make_panel(mark)
             try:
                 assert panel.styleMask() & A.NSWindowStyleMaskNonactivatingPanel
@@ -41,6 +42,12 @@ def main():
                     alpha = image.convert('RGBA').getchannel('A')
                     assert alpha.getextrema() == (0, 255)
                     assert alpha.getpixel((0, 0)) == 0
+                    if kind=='show_circle':
+                        scale = image.width/view.bounds().size.width
+                        l,t,r,b = alpha.getbbox()
+                        assert 232 <= (r-l)/scale <= 250 and 48 <= (b-t)/scale <= 60
+                        cx, cy = image.width//2, image.height//2
+                        assert not alpha.crop((cx-100*scale,cy-12*scale,cx+100*scale,cy+12*scale)).getbbox()
                     assert alpha.crop((0,0,image.width,image.height//2)).getbbox()
                     assert alpha.crop((0,image.height//2,image.width,image.height)).getbbox()
                 assert not panel.isVisible()

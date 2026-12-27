@@ -1,4 +1,5 @@
 """Short, isolated microphone diagnostic. No audio files or transcripts."""
+from app_version import MAC_BUILD
 import queue
 import subprocess
 import tempfile
@@ -16,7 +17,7 @@ def run():
     mic=Microphone()
     speaker=None
     try:
-        log("Requesting microphone permission for GlidePilot 0.11.3")
+        log(f"Requesting microphone permission for GlidePilot Build {MAC_BUILD}")
         mic.request()
         deadline=time.monotonic()+120
         start=None

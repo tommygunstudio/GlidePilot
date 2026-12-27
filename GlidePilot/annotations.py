@@ -5,6 +5,9 @@ from collections.abc import Callable
 import re
 import time
 import annotation_image
+import guide_bounds
+import guide_cards
+import walkthrough
 
 from core import Action
 from desktop import contains
@@ -13,7 +16,18 @@ import visual_loop as visual
 
 SHOW = ('show_circle', 'show_arrow', 'show_label')
 CLEAR = 'clear_annotations'
-KINDS = (*SHOW, 'show_drawing', CLEAR)
+REPLACE = {kind.replace('show_', 'replace_'):kind for kind in (*SHOW,'show_drawing',*guide_cards.KINDS,walkthrough.KIND)}
+KINDS = (*SHOW, 'show_drawing', *guide_cards.KINDS, walkthrough.KIND, *REPLACE, CLEAR)
+GUIDE = (
+    ' Use show_* to add ink, including “also”, “too” and new targets. '
+    'For an explicit correction like “actually circle it instead”, use replace_circle in ONE call. '
+    'replace_arrow, replace_label and replace_drawing work the same way. These replace only the last '
+    'mark from this session, or draw if the earlier mark never landed. Never clear all for a correction. '
+    'For show_circle or replace_circle, aim x,y at the center of the whole control. '
+    'In text give "box W H" with the full target width and height as integers in the same 0–1000 image units, '
+    'then an optional short label. Example "box 130 24" for a wide search field. '
+    'Include both ends, icon and text. Ignore earlier mint ink when measuring. Padding is automatic. '
+) + guide_cards.GUIDE + walkthrough.GUIDE
 MAX_MARKS = 16
 MAX_AGE = 12
 
@@ -37,6 +51,18 @@ def strokes(text):
     return tuple(result)
 
 
+def circle_text(text):
+    if not text.startswith('box '):
+        return None, text
+    match = re.fullmatch(r'box ([0-9]{1,4}) ([0-9]{1,4})(?: (.*))?',text)
+    if not match:
+        raise ValueError
+    size = int(match[1]), int(match[2])
+    if not all(1<=n<=1000 for n in size):
+        raise ValueError
+    return size, match[3] or ''
+
+
 def validate(step):
     if step['delta']:
         raise ValueError
@@ -45,10 +71,22 @@ def validate(step):
             raise ValueError
     elif step['app'] not in ('Screen', 'Detail') or not (0 <= step['x'] <= 1000 and 0 <= step['y'] <= 1000):
         raise ValueError
-    elif step['kind'] == 'show_drawing':
-        strokes(step['text'])
-    elif len(step['text']) > 48 or (step['kind'] == 'show_label' and not step['text'].strip()):
-        raise ValueError
+    else:
+        kind = REPLACE.get(step['kind'], step['kind'])
+        text = step['text']
+        if kind == walkthrough.KIND:
+            walkthrough.parse(step)
+            return
+        if kind in guide_cards.KINDS:
+            guide_cards.parse(kind, text)
+            return
+        if kind == 'show_drawing':
+            strokes(text)
+            return
+        if kind == 'show_circle':
+            _, text = circle_text(text)
+        if len(text) > 48 or (kind == 'show_label' and not text.strip()):
+            raise ValueError
 
 
 def location(scope, layout, view, step):
@@ -82,6 +120,8 @@ class Mark:
     pos: tuple
     kind: str
     label: str
+    size: tuple | None = None
+    card: guide_cards.Card | None = None
 
 
 @dataclass
@@ -90,6 +130,12 @@ class Request:
     valid: Callable[[], bool]
     started: float
     receipt: Future = field(default_factory=Future)
+    owner: object = None
+    replace_view: tuple | None = None
+    replaced: bool = False
+    count: int = 0
+    more: tuple = ()
+    deadline: float = float("inf")
 
 
 def surface(rows, pos, display, driver):
@@ -108,31 +154,68 @@ def run(s, step, valid, same_patch):
     """Resolve only against the assistant's view. Never dispatch a pointer action."""
     started = time.monotonic()
     mark = None
+    more = ()
     if step['kind'] != CLEAR:
         view = s.view
         if (not s.visual or not isinstance(s.did, DesktopMap) or not view
                 or view.generation != s.generation or started - view.captured > MAX_AGE):
             return 'No recent display frame. Observe again before showing a target.'
-        located = location(s.did, s.driver.displays(), view, step)
-        if not located:
-            return 'Position outside the current view or in a display gap.'
-        display, pos, action = located
-        target = surface(view.rows, pos, display, s.driver)
-        if target is None:
-            return 'Covered by GlidePilot. No annotation shown.'
+        kind = REPLACE.get(step['kind'], step['kind'])
+        text, size = step['text'].strip(), None
+        points = walkthrough.parse(step) if kind == walkthrough.KIND else [(step['x'],step['y'],text)]
+        layout = s.driver.displays()
+        targets = []
+        for x,y,label in points:
+            located = location(s.did, layout, view, dict(step,x=x,y=y))
+            if not located:
+                return 'Position outside the current view or in a display gap.'
+            display, pos, action = located
+            target = surface(view.rows, pos, display, s.driver)
+            if target is None:
+                return 'Covered by GlidePilot. No annotation shown.'
+            targets.append((display, pos, action, target, label))
+        if len({pos for _,pos,_,_,_ in targets}) != len(targets):
+            return 'Targets overlap. Observe again and select distinct locations.'
+        # One new capture and one window stack for the entire walkthrough.
         fresh = s.screen.get_detail(view.crop)[0] if view.detail is not None else s.screen.get()
-        if (not same_patch(view.pixels, fresh, action)
-                or surface(visual.stack(s.driver), pos, display, s.driver) != target
-                or not stable(s.did, s.driver.displays()) or s.view is not view):
+        rows = visual.stack(s.driver)
+        if (not stable(s.did, s.driver.displays()) or s.view is not view
+                or any(not same_patch(view.pixels, fresh, action)
+                       or surface(rows, pos, display, s.driver) != target
+                       for display,pos,action,target,_ in targets)):
             return 'The visible target changed. No annotation shown.'
-        mark = Mark(display, pos, step['kind'], step['text'].strip())
+        display,pos,_,target,text = targets[0]
+        more = tuple(Mark(d,p,kind,label) for d,p,_,_,label in targets[1:])
+        if kind == 'show_circle':
+            size, text = circle_text(text)
+            center, size = guide_bounds.fit(s.did, display, view, step, pos, size)
+            if surface(view.rows, center, display, s.driver) == target:
+                pos = center
+        card = None
+        if kind in guide_cards.KINDS:
+            card = guide_cards.parse(kind, text)
+            if card.style == 'crop':
+                try:
+                    card, size = guide_cards.snapshot(card, view, step, display)
+                except ValueError:
+                    return 'Preview too small. Observe again and select a larger visible area.'
+            text = ''
+        mark = Mark(display, pos, kind, text, size, card)
     if not valid():
         return 'Cancelled.'
-    request = Request(mark, valid, started)
+    timeout = 4 if more else 2
+    request = Request(mark, valid, started, owner=s.annotation_owner, more=more,
+                      deadline=time.monotonic()+timeout,
+                      replace_view=view.layers if step['kind'] in REPLACE else None)
     s.report('annotation', request)
     # Bound the UI handoff only. The Live UI handles cleanup on disconnect.
     try:
-        return request.receipt.result(timeout=2)
+        result = request.receipt.result(timeout=timeout)
+        if mark and result.startswith('Verified'):
+            width, height = mark.size or (0,0)
+            s.log('annotation.shown', kind=step['kind'], mark_width=width, mark_height=height,
+                  replaced=request.replaced, marks=request.count)
+        return result
     except TimeoutError:
         request.receipt.cancel()
         return 'Stopped. Could not confirm the annotation request.'
@@ -140,18 +223,34 @@ def run(s, step, valid, same_patch):
 
 class Overlay:
     """Owned by Pilot across Live turns, MCP reconnects and panel changes."""
-    def __init__(self):
+    def __init__(self, after=None):
+        self.after = after
+        self.groups = {}
+        self.progress = ''
+        self.cancel_reveal = None
         self.panels = {}
+        self.owners = {}
         self.cleared_at = 0
 
     def clear(self):
         self.cleared_at = time.monotonic()
+        if self.cancel_reveal:
+            self.cancel_reveal()
+        self.groups.clear()
         for panel in self.panels.values():
             panel.orderOut_(None)
             panel.close()
         self.panels.clear()
+        self.owners.clear()
         visual.annotation_panels = frozenset()
         annotation_image.layers = ()
+
+    def previous_group(self, request):
+        if request.replace_view is not None and request.owner is not None:
+            wid = next((k for k in reversed(self.owners) if self.owners[k] is request.owner), None)
+            if wid is not None:
+                return self.groups[wid]
+        return ()
 
     def apply(self, request):
         if not request.receipt.set_running_or_notify_cancel():
@@ -162,28 +261,104 @@ class Overlay:
             elif request.mark is None:
                 self.clear()
                 result = 'Verified annotations cleared.'
-            elif len(self.panels) >= MAX_MARKS:
-                result = 'Stopped. Annotation limit reached. Ask the user before clearing.'
+            elif self.cancel_reveal:
+                result = 'Stopped. A walkthrough is being drawn. Observe again.'
+            elif request.replace_view is not None and request.replace_view != annotation_image.layers:
+                result = 'The annotations changed. Observe again before correcting the guide.'
             else:
-                self.show(request.mark)
-                result = 'Verified annotation shown. No input sent. Inspect the rendered ink in the returned view.'
+                previous = self.previous_group(request)
+                if len(self.panels) + 1 + len(request.more) - len(previous) > MAX_MARKS:
+                    result = 'Stopped. Annotation limit reached. Ask the user before clearing.'
+                else:
+                    self.show(request, previous)
+                    return
         except Exception:
             result = 'Stopped. Could not confirm the annotation request.'
         request.receipt.set_result(result)
 
-    def show(self, mark):
-        from annotation_panel import make_panel
-        panel = make_panel(mark)
-        try:
-            wid = int(panel.windowNumber())
-            visual.annotation_panels = frozenset((*self.panels, wid))
-            panel.orderFrontRegardless()
-            if not panel.isVisible():
-                raise RuntimeError('Panel unavailable')
-            layer = annotation_image.raster(panel)
-            self.panels[wid] = panel
-            annotation_image.layers = (*annotation_image.layers, layer)
-        except Exception:
+    def show(self, request, previous):
+        """Only commit a group once every target has rendered. Roll back a partial reveal."""
+        from annotation_panel import make_panel, panel_for_view
+        staged = []
+        before = annotation_image.layers
+        layers = dict(zip(self.panels, before, strict=True))
+        receipt = request.receipt
+
+        def abort(reason='Cancelled.'):
+            self.cancel_reveal = None
+            self.progress = ''
+            for panel in staged:
+                panel.close()
             visual.annotation_panels = frozenset(self.panels)
-            panel.close()
-            raise
+            annotation_image.layers = before
+            receipt.set_result(reason)
+
+        def reveal(i=0, frame=0):
+            if receipt.done():
+                return
+            try:
+                if not request.valid() or time.monotonic() >= request.deadline:
+                    abort()
+                    return
+                panel = staged[i]
+                wid = ids[i]
+                if animated:
+                    view = panel.contentView()
+                    view.fraction = (.28,.62,.87,1.)[frame]
+                    view.setNeedsDisplay_(True)
+                    self.progress = f'Step {i+1} of {len(ids)}'
+                if frame == 0:
+                    panel.orderFrontRegardless()
+                if not panel.isVisible():
+                    raise RuntimeError('Panel unavailable')
+                layers[wid] = annotation_image.raster(panel)
+                if not request.valid() or time.monotonic() >= request.deadline:
+                    abort()
+                    return
+                if animated and (frame < 3 or i+1 < len(ids)):
+                    annotation_image.layers = tuple(layers.values())
+                    if frame < 3:
+                        self.after(28, lambda: reveal(i,frame+1))
+                    else:
+                        self.after(85, lambda: reveal(i+1))
+                    return
+                if i+1 < len(ids):
+                    reveal(i+1)
+                    return
+                for old in previous:
+                    self.panels[old].orderOut_(None)
+                    self.panels[old].close()
+                    del self.panels[old], self.owners[old], self.groups[old], layers[old]
+                for key, item in zip(ids,staged):
+                    self.panels[key] = item
+                    self.owners[key] = request.owner
+                    self.groups[key] = ids
+                self.cancel_reveal = None
+                self.progress = ''
+                annotation_image.layers = tuple(layers.values())
+                visual.annotation_panels = frozenset(self.panels)
+                request.count = len(self.panels)
+                request.replaced = bool(previous)
+                verb = 'replaced' if previous else 'shown'
+                subject = f'{len(ids)}-step walkthrough' if request.more else 'annotation'
+                receipt.set_result(f'Verified {subject} {verb}. No input sent. Inspect the rendered overlay in the returned view.')
+            except Exception:
+                abort('Stopped. Could not confirm the annotation request.')
+
+        try:
+            animated = False
+            if request.more:
+                from walkthrough_panel import prepare, reduce_motion
+                for box, view in prepare((request.mark, *request.more), previous):
+                    staged.append(panel_for_view(box,view))
+                animated = self.after is not None and not reduce_motion()
+            elif request.mark.card:
+                staged.append(make_panel(request.mark, replacing=previous[-1] if previous else None))
+            else:
+                staged.append(make_panel(request.mark))
+            ids = tuple(int(p.windowNumber()) for p in staged)
+            visual.annotation_panels = frozenset((*self.panels, *ids))
+            self.cancel_reveal = abort
+            reveal()
+        except Exception:
+            abort('Stopped. Could not confirm the annotation request.')

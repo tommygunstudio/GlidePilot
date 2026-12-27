@@ -93,7 +93,7 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.overlay = guides.Overlay()
         self.addCleanup(self.overlay.clear)
         self.created = []
-        def make(mark):
+        def make(mark, *, replacing=None):
             self.assertIs(threading.current_thread(), threading.main_thread())
             panel = Mock()
             panel.windowNumber.return_value = 500 + len(self.created)
@@ -102,7 +102,7 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch('annotation_panel.make_panel', side_effect=make))
         def raster(panel):
             from annotation_image import Layer
-            mark = self.created[-1][0]
+            mark = next(m for m,p in self.created if p is panel)
             x,y = mark.pos
             return Layer(mark.display[0],(x-10,y-10,20,20),Image.new('RGBA',(40,40),(0,255,128,255)))
         self.enterContext(patch('annotation_image.raster', side_effect=raster))
@@ -189,6 +189,190 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         s.speaker.enable(False)
         self.assertEqual(config,s.session())
         self.assertIsNone(s.speaker.request)
+
+    def simulate_tour(self):
+        self.enterContext(patch('walkthrough_panel.prepare',
+                                side_effect=lambda marks, old: ((m,None) for m in marks)))
+        self.enterContext(patch('annotation_panel.panel_for_view',
+                                side_effect=lambda mark,_: __import__('annotation_panel').make_panel(mark)))
+        self.enterContext(patch('walkthrough_panel.reduce_motion',return_value=False))
+
+    async def test_one_call_two_displays_and_group_replacement(self):
+        self.simulate_tour()
+        s = self.view_only()
+        self.assertIn('numbered walkthrough',s.session()['instructions'])
+        await self.guide_call('observe')
+        await self.guide_call('show_label',x=250,y=500,text='Keep')
+        before = s.screen.get.call_count
+        result = await self.guide_call('show_walkthrough',x=250,y=500,
+                                       text='Start | 750,500 Finish')
+        self.assertEqual(result['status'],'verified',result)
+        self.assertIn('2-step walkthrough',result['result'])
+        self.assertEqual(s.screen.get.call_count-before,2)  # One freshness check and one returned view.
+        self.assertEqual([m.pos for m,_ in self.created[1:]],[(-500,400),(500,400)])
+        self.assertEqual(len(s.view.layers),3)
+        self.assertEqual(s.picture().getpixel((1500,400)),(0,255,128))
+        result = await self.guide_call('replace_walkthrough',x=750,y=500,text='New | 250,500 Last')
+        self.assertEqual(result['status'],'verified')
+        self.assertEqual(list(self.overlay.panels),[500,503,504])
+        await self.guide_call('replace_arrow',x=750,y=500)
+        self.assertEqual(list(self.overlay.panels),[500,505])
+        await self.guide_call('clear_annotations')
+        self.assertFalse(self.overlay.groups)
+
+    async def test_tour_detail_and_control(self):
+        self.simulate_tour()
+        await self.f.v.step('observe')
+        await self.f.v.step('magnify','Frontmost',750,500)
+        status = await self.f.v.step('show_walkthrough','Detail',500,500,'First | 600,500 Second')
+        self.assertEqual(status,'verified')
+        self.assertEqual(self.created[0][0].pos,(500,400))
+        self.assertGreater(self.created[1][0].pos[0],500)
+
+    async def test_tour_late_target_change_no_partial_marks(self):
+        self.view_only()
+        await self.guide_call('observe')
+        with patch('live_desktop.same_patch',side_effect=[True,False]):
+            result = await self.guide_call('show_walkthrough',x=250,y=500,text='One | 750,500 Two')
+        self.assertEqual(result['status'],'blocked')
+        self.assertFalse(self.overlay.panels)
+        self.assertFalse(self.created)
+
+    def test_tour_limits_and_standalone(self):
+        import view_guidance
+        for text in ('One','One | 0,0 Two','One | 1001,50 Too far','One | 1,1 ',
+                     'One | 1,1 '+'x'*37,'One | 2,3 Two | 2,3 Repeat',
+                     'One' + ''.join(f'| {n},50 Label' for n in range(1,7))):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                view_guidance.parse(dict(kind='show_walkthrough',x=0,y=0,text=text))
+        with self.assertRaises(ValueError):
+            action_sequence.parse(dict(actions=[sequence.step('show_walkthrough','Screen','One | 1,1 Two'),
+                                                sequence.click()]))
+
+    def test_interrupted_reveal_rolls_back_to_prior_stack(self):
+        import annotation_image
+        self.simulate_tour()
+        queue = []
+        self.overlay.after = lambda ms,fn:queue.append(fn)
+        mark = guides.Mark(self.d.displays()[0],(60,60),'show_arrow','')
+        owner = object()
+        self.overlay.apply(guides.Request(mark,lambda:True,time.monotonic(),owner=owner))
+        before = annotation_image.layers
+        active = True
+        first = replace(mark,kind='show_walkthrough',label='Start')
+        def tour():
+            req = guides.Request(first,lambda:active,time.monotonic(),owner=owner,replace_view=before,
+                                 more=(replace(first,pos=(140,150),label='Next'),))
+            self.overlay.apply(req)
+            return req
+        with patch.object(guides,'MAX_MARKS',1):
+            self.assertIn('limit',tour().receipt.result())
+        pending = tour()
+        self.assertEqual(self.overlay.progress,'Step 1 of 2')
+        self.assertEqual(len(annotation_image.layers),2)
+        active = False
+        queue.pop()()
+        self.assertEqual(pending.receipt.result(),'Cancelled.')
+        self.assertEqual(annotation_image.layers,before)
+        self.assertEqual(list(self.overlay.panels),[500])
+        active = True
+        pending = tour()
+        self.overlay.clear()
+        queue.pop()()
+        self.assertEqual(pending.receipt.result(),'Cancelled.')
+        self.assertFalse(annotation_image.layers)
+        self.assertFalse(visual.annotation_panels)
+
+    def test_reduce_motion_and_expired_handoff(self):
+        self.simulate_tour()
+        self.overlay.after = Mock()
+        mark = guides.Mark(self.d.displays()[0],(60,60),'show_walkthrough','One')
+        with patch('walkthrough_panel.reduce_motion',return_value=True):
+            req = guides.Request(mark,lambda:True,time.monotonic(),more=(replace(mark,pos=(200,60)),))
+            self.overlay.apply(req)
+            self.assertIn('Verified',req.receipt.result())
+            self.assertEqual(len(self.overlay.panels),2)
+        late = replace(req,receipt=guides.Future(),deadline=time.monotonic()-1)
+        self.overlay.apply(late)
+        self.assertEqual(late.receipt.result(),'Cancelled.')
+        self.assertEqual(len(self.overlay.panels),2)
+        self.overlay.after.assert_not_called()
+
+    def test_numbered_label_alignment_and_edges(self):
+        from walkthrough import layout
+        screen = (-1600,-200,1600,1000)
+        visible = (-1600,-150,1600,906)
+        for anchor in ((-1599,798),(-10,200),(-920,-185),(-850,460)):
+            frame,badge,tail = layout(anchor,210,screen,visible,[])
+            x,y,w,h = frame
+            self.assertTrue(-1600<=x<=anchor[0]<=x+w<=0)
+            self.assertTrue(-200<=y<=anchor[1]<=y+h<=800)
+            a,b,u,v = badge
+            self.assertTrue(-1600<=a<=-u and -150<=b<=756-v)
+            self.assertFalse(a<=anchor[0]<=a+u and b<=anchor[1]<=b+v)
+            _,second,_ = layout(anchor,210,screen,visible,[badge])
+            l,t,sw,sh = second
+            self.assertTrue(l+sw<=a or l>=a+u or t+sh<=b or t>=b+v)
+
+    def test_short_labels_fit_and_narrow_screens_do_not(self):
+        from walkthrough import layout
+        screen = (0,0,1440,900)
+        for width in (60,77,99,100):
+            _,badge,_ = layout((700,400),width,screen,screen,[])
+            self.assertEqual(badge[2],width)
+        for small in ((0,0,115,900),(0,0,1440,49)):
+            with self.assertRaises(ValueError):
+                layout((50,20),77,small,small,[])
+
+    def test_tour_failed_last_frame_preserves_previous(self):
+        import annotation_image
+        self.simulate_tour()
+        mark = guides.Mark(self.d.displays()[0],(60,60),'show_walkthrough','One')
+        req = guides.Request(mark,lambda:True,time.monotonic(),more=(replace(mark,pos=(200,60)),))
+        with patch('annotation_image.raster',side_effect=[Mock(),ValueError]):
+            self.overlay.apply(req)
+        self.assertIn('Stopped',req.receipt.result())
+        self.assertFalse(annotation_image.layers)
+        self.assertFalse(self.overlay.panels)
+        self.assertEqual(len(self.created),2)
+        for _,panel in self.created:
+            panel.close.assert_called_once()
+
+    async def test_cards_and_previews_without_control(self):
+        s = self.view_only()
+        s.speaker.enable(True)
+        self.assertIn('floating summaries',s.session()['instructions'])
+        self.assertIn('explain the key point aloud',s.session()['instructions'])
+        self.assertIsNotNone(s.speaker.request)
+        await self.guide_call('observe')
+        for kind, text in (('show_card','Travel | Meet at the station.'),
+                           ('show_preview','bars | Time | A=0 | B=3.5'),
+                           ('replace_preview','palette | Sea | #126D6A | #A5FAEE'),
+                           ('show_preview','crop | Selection | 100 200')):
+            reply = await self.guide_call(kind,x=250,y=500,text=text)
+            self.assertEqual(reply['status'],'verified',reply)
+            self.assertIn('GlidePilot cards',reply['image'])
+        self.assertEqual(len(self.overlay.panels),3)
+        self.assertEqual([mark.card.style for mark,_ in self.created],['note','bars','palette','crop'])
+        self.assertEqual(self.created[-1][0].card.data[0].getpixel((100,80)),(255,255,255))
+        self.assertEqual(s.picture().getpixel((500,400)), (0,255,128))
+        await self.guide_call('magnify',x=750,y=500)
+        result = await self.guide_call('replace_card',x=500,y=500,text='Update | Keep the first two.')
+        self.assertEqual(result['status'],'verified',result)
+        self.assertEqual(self.created[-1][0].pos,(500,400))
+        self.assertEqual(len(self.overlay.panels),3)
+        await self.guide_call('clear_annotations')
+        self.assertFalse(self.overlay.panels)
+        self.assertEqual(s.picture().getpixel((500,400)), (255,255,255))
+
+    async def test_cards_in_control_stay_passive(self):
+        await self.f.v.step('observe')
+        text = 'Recipe | Use a low heat.'
+        self.assertEqual(await self.f.v.step('show_card','Screen',250,500,text),'verified')
+        self.assertEqual(await self.f.v.step('replace_preview','Screen',250,500,'crop|Pan|80 90'),'verified')
+        self.assertEqual(len(self.overlay.panels),1)
+        with self.assertRaises(ValueError):
+            action_sequence.parse(dict(actions=[sequence.step('show_card','Screen',text),sequence.click()]))
 
     async def test_live_trainer_without_accessibility(self):
         s=self.view_only()
@@ -494,3 +678,103 @@ class Guidance(unittest.IsolatedAsyncioTestCase):
         self.f.v.sim.apps = {500:self.d.own_pid,501:12,502:self.d.own_pid}
         with patch.object(visual,'annotation_panels',frozenset((500,501))):
             self.assertEqual([row[1] for row in visual.stack(self.d)],[501,502])
+    async def test_instead_replaces_only_previous_live_mark_and_also_adds(self):
+        import annotation_image
+        s = self.view_only()
+        await self.guide_call('observe')
+        await self.guide_call('show_label',x=750,y=500,text='Keep')
+        await self.guide_call('show_arrow',x=250,y=500)
+        before = annotation_image.layers
+        s.input_activity(time.monotonic(),new_turn=True)
+        s.delegated()
+        await self.guide_call('observe')
+        reply = await self.guide_call('replace_circle',x=250,y=500,text='box 106 35 Search')
+        self.assertEqual(reply['status'],'verified',reply)
+        self.assertIn('replaced',reply['result'])
+        self.assertEqual(list(self.overlay.panels),[500,502])
+        self.assertEqual(visual.annotation_panels,{500,502})
+        self.assertEqual(annotation_image.layers[0],before[0])
+        self.assertNotIn(before[1],annotation_image.layers)
+        self.created[1][1].close.assert_called_once()
+        circle=self.created[-1][0]
+        self.assertEqual((circle.kind,circle.size,circle.label),('show_circle',(212,28),'Search'))
+        await self.guide_call('show_circle',x=750,y=500)
+        self.assertEqual(list(self.overlay.panels),[500,502,503])
+        self.assertEqual(len(s.view.layers),3)
+
+    async def test_control_replacement_and_invalid_dimensions(self):
+        await self.f.v.step('observe')
+        await self.f.v.step('show_arrow','Screen',250,500)
+        with patch.object(guides,'MAX_MARKS',1):
+            self.assertEqual(await self.f.v.step('replace_circle','Screen',250,500,'box 100 40'),'verified')
+        self.assertEqual(list(self.overlay.panels),[501])
+        self.assertEqual(self.created[-1][0].size,(200,32))
+        for text in ('box 0 10','box 10 1001','box 5 -20','box 1','box 1 2 '+'x'*49):
+            with self.assertRaises(ValueError):
+                action_sequence.parse(dict(actions=[sequence.step('replace_circle','Screen',text,250,500)]))
+        with self.assertRaises(ValueError):
+            action_sequence.parse(dict(actions=[sequence.step('replace_arrow','Screen'),sequence.click()]))
+
+    async def test_correction_without_prior_mark_and_render_failure(self):
+        import annotation_image
+        self.view_only()
+        await self.guide_call('observe')
+        await self.guide_call('replace_circle',x=250,y=500,text='box 60 40')
+        old=annotation_image.layers
+        self.assertEqual(len(old),1)
+        with patch('annotation_image.raster',side_effect=ValueError):
+            result=await self.guide_call('replace_arrow',x=750,y=500)
+        self.assertEqual(result['status'],'blocked')
+        self.assertEqual(list(self.overlay.panels),[500])
+        self.assertEqual(annotation_image.layers,old)
+        self.created[0][1].close.assert_not_called()
+        self.created[1][1].close.assert_called_once()
+
+    def test_correction_is_scoped_to_session_and_exact_observed_stack(self):
+        import annotation_image
+        mark=guides.Mark(self.d.displays()[0], (50,50),'show_arrow','')
+        live,mcp=object(),object()
+        def draw(owner,view=None):
+            req=guides.Request(mark,lambda:True,time.monotonic(),owner=owner,replace_view=view)
+            self.overlay.apply(req)
+            return req
+        draw(live)
+        stale=annotation_image.layers
+        draw(mcp)
+        self.assertIn('changed',draw(live,stale).receipt.result())
+        self.assertTrue(draw(live,annotation_image.layers).replaced)
+        self.assertEqual(list(self.overlay.panels),[501,502])
+        self.created[1][1].close.assert_not_called()
+        self.overlay.clear()
+        self.assertFalse(self.overlay.owners)
+
+
+class TutorBounds(unittest.TestCase):
+    def test_search_pill_mixed_scale_clean_pixels_and_offset_display(self):
+        from PIL import ImageDraw
+        import guide_bounds
+        for bg,fill in ((40,96),(251,232)):
+            for scale in (1,2):
+                display=(1,False,(-1000,-200,1000,800))
+                scope=DesktopMap((display,(2,True,(0,0,2800,1700))))
+                image=Image.new('RGB',(1000*scale,800*scale),(bg,)*3)
+                draw=ImageDraw.Draw(image)
+                draw.rounded_rectangle(tuple(n*scale for n in (60,110,272,138)),
+                    radius=14*scale,fill=(fill,)*3)
+                draw.text((90*scale,115*scale),'Search',fill='gray')
+                raw=scope.compose({1:image,2:Image.new('RGB',(1400,850))})
+                view=visual.View(1,raw,(),None)
+                pos,size=guide_bounds.fit(scope,display,view,dict(app='Screen'),(-838,-75),None)
+                for actual,expected in zip((*pos,*size),(-834,-76,212,28)):
+                    self.assertAlmostEqual(actual,expected,delta=5)
+
+    def test_magnified_dimensions_and_absent_edges(self):
+        import guide_bounds
+        display=(1,True,(0,0,2000,1000))
+        scope=DesktopMap((display,))
+        view=visual.View(1,Image.new('RGB',scope.size),(),None,(100,100,400,200))
+        pos=(500,200)
+        self.assertEqual(guide_bounds.fit(scope,display,view,dict(app='Detail'),pos,(250,150)),
+                         (pos,(200,30)))
+        self.assertEqual(guide_bounds.fit(scope,display,view,dict(app='Screen'),pos,None),
+                         (pos,(32,32)))

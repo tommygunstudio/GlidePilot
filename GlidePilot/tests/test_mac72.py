@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,10 @@ class Protocol(unittest.TestCase):
     def test_initialize_discovery_no_access(self):
         with patch('mcp_stdio.socket.socket',side_effect=AssertionError):
             self.assertIn('error',self.send('tools/list'))
-            self.assertEqual(self.send('initialize',**INIT)['result']['protocolVersion'],INIT['protocolVersion'])
+            from app_version import MAC_BUILD
+            info = self.send('initialize',**INIT)['result']
+            self.assertEqual(info['protocolVersion'],INIT['protocolVersion'])
+            self.assertEqual(info['serverInfo']['version'],str(MAC_BUILD))
             self.adapter.handle(dict(jsonrpc='2.0',method='notifications/initialized'))
             self.assertEqual(len(self.replies),2)
             self.assertEqual(self.send('ping')['result'],{})
@@ -466,8 +470,8 @@ class Transport(unittest.TestCase):
         self.assertFalse(self.bridge.thread.is_alive())
         self.assertFalse(Path(self.bridge.path).exists())
 
-    def launch(self):
-        client=subprocess.Popen([sys.executable,'-I','-B',mcp_stdio.__file__],stdin=subprocess.PIPE,
+    def launch(self, script=mcp_stdio.__file__):
+        client=subprocess.Popen([sys.executable,'-I','-B',script],stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=self.env)
         self.addCleanup(self.finish,client)
         self.request(client,'initialize',INIT)
@@ -573,3 +577,70 @@ class Transport(unittest.TestCase):
             self.connect()
             self.assertTrue(self.bridge.stop.wait(1))
         self.factory.assert_not_called()
+
+    def packaged(self, folder):
+        app = Path(self.env['HOME'])/folder/'GlidePilot.app'
+        pilot = app/'Contents/Resources/pilot'
+        pilot.mkdir(parents=True)
+        (app/'Contents/Info.plist').write_bytes(b'fixture')
+        for name in ('mcp_stdio.py','mcp_tools.py','mcp_wire.py','app_version.py'):
+            shutil.copyfile(Path(mcp_stdio.__file__).with_name(name),pilot/name)
+        return app, pilot/'mcp_stdio.py'
+
+    def test_replacing_bundle_retires_only_its_helpers_even_with_open_pipes(self):
+        app, script = self.packaged('installed')
+        candidate, _ = self.packaged('staged')
+        old = [self.launch(script) for _ in range(3)]
+        old[1].stdin.write(b'{"jsonrpc":')
+        old[1].stdin.flush()
+        self.assertIn('Pending',self.call('desktop_connect',old[2])['content'][0]['text'])
+        backup = app.rename(app.with_name('previous.app'))
+        candidate.rename(app)
+        new = self.launch(script)
+        for proc in old:
+            self.assertEqual(proc.wait(timeout=5),0)
+        self.assertTrue(self.bridge.stop.wait(2))
+        self.assertTrue(backup.is_dir())
+        for proc in (self.client,new):
+            self.assertEqual(self.request(proc,'ping',{}),{})
+        self.factory.assert_not_called()
+
+    def test_replaced_metadata_rejects_next_message(self):
+        app, script = self.packaged('installed')
+        proc = self.launch(script)
+        info = app/'Contents/Info.plist'
+        info.write_bytes(b'updated metadata')
+        try:
+            self.send(proc,'tools/call',dict(name='desktop_connect',arguments={}))
+        except BrokenPipeError:
+            pass  # already retired
+        self.assertEqual(proc.wait(timeout=5),0)
+        self.assertEqual(proc.stdout.read(),b'')
+        self.assertIsNone(self.bridge.peer)
+
+    def test_partial_and_batched_frames_keep_order(self):
+        ping = lambda n: mcp_wire.frame(dict(jsonrpc='2.0',method='ping',id=n))
+        self.client.stdin.write(ping(21)[:10])
+        self.client.stdin.flush()
+        self.client.stdin.write(ping(21)[10:]+ping(22))
+        self.client.stdin.flush()
+        self.assertEqual([json.loads(self.client.stdout.readline())['id'] for _ in range(2)],[21,22])
+
+    def test_frame_limit_with_and_without_newline(self):
+        for last in (b'\n',b'x'):
+            proc = self.launch()
+            proc.stdin.write(b'x'*mcp_wire.MAX_REQUEST+last)
+            proc.stdin.flush()
+            self.assertEqual(proc.wait(timeout=3),0)
+            self.assertEqual(proc.stdout.read(),b'')
+
+    def test_parent_change_ends_reader(self):
+        read,write = os.pipe()
+        with os.fdopen(read,'rb') as src, os.fdopen(write,'wb') as dst:
+            dst.write(b'{}\n{}\n')
+            dst.flush()
+            with patch('mcp_stdio.os.getppid',return_value=123) as parent:
+                stream=mcp_stdio.requests(src,Path(mcp_stdio.__file__))
+                self.assertEqual(next(stream),b'{}\n')
+                parent.return_value=1
+                self.assertIsNone(next(stream,None))

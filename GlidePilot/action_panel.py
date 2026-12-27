@@ -1,12 +1,12 @@
 """Provider controls for Mac Live. The native launcher owns persistent keys."""
 import asyncio
 import os
-from pathlib import Path
-import subprocess
 import threading
 import tkinter as tk
 
 import action_models
+import live_language
+from keychain_field import KeyField
 import quick_decisions
 import action_provider as provider
 from pilot_ui import BG, LIGHT, LINE, PANEL, MINT, MUTED, WARN, PAD, INNER, Button, font, label
@@ -46,14 +46,20 @@ class ActionPanel:
                             highlightbackground=LINE, highlightcolor=MINT)
         self.key.place(x=PAD, y=24, width=INNER, height=36)
         self.key.insert(0, os.environ.pop('ANTHROPIC_API_KEY', ''))
-        self.key.bind('<KeyRelease>', lambda _: self.status())
         self.note = label(p, '', 12, MUTED, wraplength=INNER)
         self.note.place(x=PAD, y=62, width=INNER, height=39)
         self.test = Button(p, 'Test Claude · paid', self.probe, 174, 38, style='secondary')
         self.test.place(x=PAD, y=104)
-        Button(p, 'Manage saved key', self.manage, 168, 38, style='secondary').place(x=PAD+182, y=104)
+        self.openai_field = KeyField(self, 'OpenAI', panel.key, panel.key_note, 154, 27)
+        self.openai_field.button.place(x=PAD+196, y=56)
+        self.anthropic_field = KeyField(self, 'Anthropic', self.key, self.note, 168, 38)
+        self.anthropic_field.button.place(x=PAD+182, y=104)
         label(p, 'Test sends one generated image only.', 12, MUTED).place(x=PAD, y=149)
-        self.info = label(self.frame, '', 13, LIGHT, wraplength=INNER)
+        self.info = label(self.frame, '', 12, LIGHT, wraplength=INNER)
+        self.language = live_language.load()
+        label(self.frame, 'Live language', 13, LIGHT, True).place(x=PAD, y=497, height=38)
+        self.language_button = Button(self.frame, self.language, self.language_menu, INNER-120, 38, tail='down')
+        self.language_button.place(x=PAD+120, y=497)
         self.only = tk.Frame(self.frame, bg=PANEL)
         for i, (title, model) in enumerate((('Speech and video', 'OpenAI Live'),
                                              ('View-only drawings', 'OpenAI Terra'),
@@ -62,26 +68,51 @@ class ActionPanel:
             label(self.only, model, 13, MINT, True, bg=PANEL).place(x=INNER-14, y=14+42*i, anchor='ne')
         self.refresh()
 
+    def language_menu(self):
+        if self.panel.stop is not None:
+            return
+        button = self.language_button
+        menu = tk.Menu(button, tearoff=False)
+        for value in live_language.CHOICES:
+            prefix = '✓   ' if value == self.language else '     '
+            menu.add_command(label=prefix+value, command=lambda v=value: self.select_language(v))
+        try:
+            menu.tk_popup(button.winfo_rootx(), button.winfo_rooty()+button.h)
+        finally:
+            menu.destroy()
+
+    def select_language(self, value):
+        if self.panel.stop is not None or value == self.language:
+            return
+        try:
+            live_language.save(value)
+        except OSError:
+            self.panel.notice_text('Could not save the Live language.', True)
+            self.info.configure(text='Could not save the Live language. Your previous choice is still active.', fg=WARN)
+            return
+        self.language = value
+        self.language_button.effect(text=value)
+        self.show_info()
+
     def status(self, message='', warn=False):
-        if not message:
-            message = ('Key available for this run. Manage saved key opens GlidePilot Start.' if self.key.get()
-                       else 'Enter a key for this run or save one in GlidePilot Start.')
-        self.note.configure(text=message, fg=WARN if warn else MUTED)
+        if message:
+            self.note.configure(text=message, fg=WARN if warn else MUTED)
+        else:
+            self.anthropic_field.describe()
 
     def open(self):
         if self.panel.stop is None:
             self.panel.switch(self.panel.settings)
             self.status('Choose a provider to repair the saved choice.' if self.invalid else '', self.invalid)
 
-    def manage(self, claude=True):
-        if self.panel.stop is not None or self.testing:
-            return
-        app = Path(__file__).resolve().parents[3]
-        launcher = app.parent / 'GlidePilot Start.app'
-        if app.name == 'GlidePilot.app' and launcher.is_dir():
-            if subprocess.call(['/usr/bin/open', '-n', str(launcher), '--args', '--manage-claude' if claude else '--manage']) == 0:
-                return
-        self.status('Use GlidePilot Start beside the built app to manage the saved key.', True)
+    def load_saved_keys(self):
+        # Only the packaged entry point links this class. Tests and source runs stay offline.
+        from Foundation import NSClassFromString
+        store = NSClassFromString('GPKeychain')
+        self.openai_field.load(store)
+        self.anthropic_field.load(store)
+        # The first hint was written while both fields were still empty.
+        self.panel.hint()
 
     def probe(self):
         if not self.claude or self.testing or self.panel.stop is not None:
@@ -136,7 +167,7 @@ class ActionPanel:
         else:
             self.details.place_forget()
             self.only.place(x=PAD, y=226, width=INNER, height=128)
-        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=146)
+        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=94 if self.claude else 120)
         for button in (*self.choices.values(), *panel.model_buttons.values()):
             button.destroy()
         panel.model_buttons.clear()
@@ -157,13 +188,15 @@ class ActionPanel:
             choice.place(x=PAD+i*width, y=163)
             self.choices[model] = choice
         self.status()
-        self.info.configure(text=(
-            'OpenAI handles Live speech and video. Anthropic receives screenshots, recent speech, tool results, '
-            'preferences and enabled task context for actions. Claude also handles drawings. Both accounts are billed separately. '
-            'No automatic fallback.' if self.claude else
+        self.show_info()
+        self.paint()
+
+    def show_info(self):
+        self.info.configure(fg=LIGHT, text=(
+            'OpenAI handles speech and video. For actions and drawings, Anthropic gets screenshots, recent speech, '
+            'tool results, preferences and enabled task context. Separate billing. No automatic fallback.' if self.claude else
             'Only OpenAI receives Live requests. Nothing is sent to Anthropic in this mode. '
             'Choose OpenAI + Claude to use Claude for drawings and desktop actions while OpenAI handles speech and video.'))
-        self.paint()
 
     def paint(self):
         self.panel.intelligence_label.configure(text='Claude' if self.claude else 'Control AI')
