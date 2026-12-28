@@ -57,6 +57,11 @@ class StreamPanel:
         self.p=pilot
         self.log=diagnostics.current
         self.command=False
+        self.quick_done_until=0
+        self.recent=None
+        if not host.WINDOWS:
+            from quick_context import Recent
+            self.recent=Recent()
         self.stop=self.source=None
         self.live_overlay=None
         self.activity=None
@@ -400,6 +405,7 @@ class StreamPanel:
 
     def apply_memory(self):
         if self.stop:return
+        if self.recent:self.recent.clear()
         try:
             local_flags.save(task_memory.SWITCH,self.remember.get())
         except OSError:
@@ -431,6 +437,7 @@ class StreamPanel:
         if not messagebox.askyesno('Clear task memory?', 'Permanently remove all saved task summaries from this Mac? Detailed logs are separate.',parent=self.win,default='no'):return
         try:
             task_memory.History.clear()
+            if self.recent:self.recent.clear()
         except OSError:
             self.memory_status.configure(text='Unable to clear task memory.',fg=WARN)
             return
@@ -1017,6 +1024,7 @@ class StreamPanel:
         if self.goal_running():return
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
+            if self.recent:self.recent.clear()
             self.actions.set(not self.actions.get())
             self.show_time_limit()
             self.notice_text()
@@ -1271,6 +1279,9 @@ class StreamPanel:
         if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
         self.command=command
+        self.quick_done_until=0
+        self.activity=None
+        if not command and self.recent:self.recent.clear()
         self.lock(True)
         self.show_status('Test card only' if test else 'Starting microphone' if goals_only else 'Starting displays and microphone')
         def report(k,v):
@@ -1303,6 +1314,13 @@ class StreamPanel:
                 if not host.WINDOWS:
                     self.source.use_quick=self.quick.get() and not local
                     self.source.spend_alert=self.spend_alert.get()
+                if command:
+                    from command_shortcut import NO_FOLLOWUPS
+                    recent=self.recent
+                    if local_flags.enabled(NO_FOLLOWUPS):
+                        recent.clear()
+                        recent=None
+                    self.source.bind(recent,(key,anthropic_key if claude else ''))
                 self.source.custom_instructions=preferences
                 self.source.memory=memory
                 if memory is not None and local_flags.enabled(project_memory.SWITCH):
@@ -1459,6 +1477,13 @@ class StreamPanel:
                     self.speaker_failed=False
                     self.spoken.set(reply_audio.enabled())
                     self.render_spoken()
+                if self.command and self.recent:
+                    result=self.source
+                    if result and result.completed and not self.warning:
+                        self.quick_done_until=time.monotonic()+1.1
+                        self.recent.add(result.context_scope,result.turn)
+                    else:
+                        self.recent.clear()
                 self.stop=self.source=None
                 self.command=False
                 self.goals_only=False

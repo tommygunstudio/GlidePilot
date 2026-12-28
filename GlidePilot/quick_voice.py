@@ -1,5 +1,7 @@
 """One spoken request. Only Live interprets the words and generates speech."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+import quick_context
 from pathlib import Path
 import threading
 import time
@@ -37,6 +39,7 @@ class CommandSource(DesktopSource):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.packets = deque()
+        self.tail_lock = threading.Lock()
         self.capture_done = threading.Event()
         self.reader = None
         self.online = False
@@ -52,14 +55,45 @@ class CommandSource(DesktopSource):
         self.target = None
         self.speaker.refresh_output = refresh_audio
         self.playback_wait = None
+        self.completed = False
+        self.context_scope = self.turn = None
+        self.previous = []
+        self.point = None
+        self.effects = deque(maxlen=12)
+        self.private_turn = False
+        self.incomplete = False
+
+    def bind(self, recent, credentials):
+        self.previous = []
+        self.context_scope = None
+        self.point = quick_context.pointer(self.driver, self.did)
+        target = quick_context.window(self.driver)
+        if target and recent is not None:
+            # A process-local account discriminator, never persisted or transmitted.
+            self.context_scope = (target, self.actions, self.claude_model, hash(credentials),
+                                  self.did.layout, self.live_language)
+            self.previous = recent.take(self.context_scope)
+        elif recent is not None:
+            recent.clear()
+
+    def note_result(self, kind, outcome):
+        if kind and kind.startswith('chat_'):
+            self.private_turn = True
+        if outcome in ('blocked', 'cancelled', 'failed', 'error'):
+            self.incomplete = True
+        elif kind and kind not in ('observe', 'magnify', 'finish_task', 'goal_check'):
+            self.effects.append(kind)
 
     def prepare(self):
         if self.actions:
             self.target = focus(self.driver)
         self.check_target()
-        self.prepare_desktop()
-        self.screen.get()  # preflight before billing
-        vad = detector()
+        # Both checks must succeed before opening the microphone or billing.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            ready = pool.submit(detector)
+            self.prepare_desktop()
+            self.screen.get()
+            vad = ready.result()
         if self.stop.is_set():
             return
         self.mic.open(refresh=True)
@@ -85,6 +119,16 @@ class CommandSource(DesktopSource):
                 self.stop.set()
             return
         if not self.stop.is_set():
+            # Network setup can leave a long queue behind the live mic. After
+            # endpoint detection, omit only near-silent terminal padding. Keep
+            # at least 400 ms of the detector's 1.05 s pause. The sender still
+            # streams silence and waits for late captions before releasing tools.
+            with self.tail_lock:
+                for _ in range(min(30, len(self.packets))):
+                    samples = np.frombuffer(self.packets[-1], '<i2')
+                    if samples.max() > 16 or samples.min() < -16:
+                        break
+                    self.packets.pop()
             self.log('command.captured', packets=self.mic.packets)
             self.report('status', 'Working')
             # Publish success only after a clean endpoint and hardware close.
@@ -131,13 +175,23 @@ class CommandSource(DesktopSource):
 
     def session(self):
         options = super().session()
-        options['instructions'] += (
+        if self.context_scope and quick_context.window(self.driver) != self.context_scope[0]:
+            self.previous = []
+            self.context_scope = None
+        context = quick_context.hints(self.point, self.previous)
+        worker = self.claude_options or options.get('delegation', {}).get('responses')
+        if worker:
+            if self.claude_options and not self.claude_prefix:
+                self.claude_prefix = len(worker['instructions'])
+            worker['instructions'] += context
+        options['instructions'] += context + (
             ' Quick Command mode. Listen to one streamed spoken request. Wait for the '
             'Quick Command complete signal before speaking or delegating. No greeting, '
             'acknowledgment or invitation to continue. Consider the whole utterance, '
             'including corrections. Follow the normal delegation and safety rules. '
             'If unclear, explain briefly without acting. Give a short spoken answer '
-            'after the work is verified.')
+            'after the work is verified. Answer simple visual questions directly from '
+            'the stream. Delegate requests for annotations and operations.')
         return options
 
     def connected(self):
@@ -149,7 +203,8 @@ class CommandSource(DesktopSource):
         if not self.streaming:
             self.streaming = True
             self.log('command.streaming', packets=len(self.packets))
-        return self.packets.popleft()
+        with self.tail_lock:
+            return self.packets.popleft() if self.packets else SILENCE
 
     def input_activity(self, now, **kwargs):
         # One unclaimed utterance can span multiple transcript bursts. Keep the
@@ -217,6 +272,8 @@ class CommandSource(DesktopSource):
         if now - self.sent_at < .2 or now - self.last_input < .45:
             return
         self.check_target()
+        if self.previous and quick_context.window(self.driver) != self.context_scope[0]:
+            raise LiveError('Window changed during a follow-up. Ask again in the intended window.')
         if self.stop.is_set() or self.closed or c.closed or now >= c.deadline:
             return
         self.released = True
@@ -290,6 +347,12 @@ class CommandSource(DesktopSource):
                     return
                 self.speaker.finished = True
                 self.log('speaker.drained', packets=self.speaker.rendered)
+            if not self.stop.is_set() and not self.incomplete:
+                self.completed = True
+                if (self.context_scope and not self.private_turn and unlocked()
+                        and quick_context.window(self.driver) == self.context_scope[0]):
+                    self.turn = quick_context.summary(c.transcripts, self.effects,
+                                                       getattr(self.record, 'secret', ''))
             self.log('command.completed')
         elif now - after < 18:
             return
@@ -303,4 +366,5 @@ class CommandSource(DesktopSource):
             self.reader.join()
             self.reader = None
         self.packets.clear()
+        self.previous = []
         super().close()

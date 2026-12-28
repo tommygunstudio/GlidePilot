@@ -2,6 +2,7 @@
 from collections import deque
 from dataclasses import dataclass
 import os
+import math
 import time
 
 import AppKit as A
@@ -84,6 +85,9 @@ def state(p):
         if p.page not in (p.home, p.settings):
             return State('Settings', 'Mic off', 'Show')
         badge = getattr(getattr(p,'proactive',None),'badge','')
+        until = getattr(p, 'quick_done_until', 0)
+        if isinstance(until, (int, float)) and time.monotonic() < until:
+            return State('Done', 'Mic off', 'Start')
         return State(mode, badge if isinstance(badge,str) and badge else 'Muted', 'Start')
     if p.stop.is_set():
         return State('Ending…', '', '')
@@ -93,7 +97,14 @@ def state(p):
         title = p.live_status
         if title not in ('Listening', 'Working', 'Speaking'):
             title = 'Starting…'
-        detail = ('Mic off · ' if title in ('Working','Speaking') else '') + mode
+        now = time.monotonic()
+        meter = getattr(getattr(p.source, 'speaker', None), 'meter', None)
+        if title == 'Working':
+            if isinstance(meter, tuple) and now-meter[0] < .35:
+                title = 'Speaking'
+            elif isinstance(p.activity, tuple) and now < p.activity[1]:
+                title = SHORT_STATUS.get(p.activity[0], title)
+        detail = ('' if title in ('Starting…','Listening') else 'Mic off · ') + mode
         return State(title, detail, 'Cancel')
     muted = p.source is not None and p.source.mic.muted
     title = 'Mic muted' if muted else p.live_status
@@ -186,6 +197,8 @@ class Controls:
         self.logo = self.button('details', '101A28', '68E5C6')
         self.logo.setImage_(symbol('paperplane.fill', 17))
         self.logo.setFrame_(A.NSMakeRect(6, 6, 32, 32))
+        self.wave = deque([0.]*7, maxlen=7)
+        self.phase = None
         self.title = self.label(22, 13, 'F5F9FF')
         self.detail = self.label(7, 10, 'A9C0D5')
         self.start = self.button('start', '68E5C6', '092A27')
@@ -230,6 +243,39 @@ class Controls:
         button.setAttributedTitle_(A.NSAttributedString.alloc().initWithString_attributes_(' '+text, attrs))
         button.setToolTip_(tip)
         button.setAccessibilityLabel_(tip)
+
+    def animate(self, panel, s):
+        phase = 'done' if s.title == 'Done' else 'idle'
+        if getattr(panel, 'command', False) is True and s.primary == 'Cancel':
+            phase = s.title if s.title in ('Listening', 'Speaking') else 'thinking'
+        if phase != self.phase:
+            self.wave = deque([0.]*7, maxlen=7)
+            self.phase = phase
+            if phase in ('idle', 'done'):
+                self.logo.setImage_(symbol('checkmark.circle.fill' if phase == 'done' else 'paperplane.fill', 17))
+        if phase in ('idle', 'done'):
+            return
+        image = A.NSImage.alloc().initWithSize_(A.NSMakeSize(26, 26))
+        image.lockFocus()
+        try:
+            color('68E5C6').setFill()
+            if phase == 'thinking':
+                radius = 5 + 2*math.sin(time.monotonic()*5)
+                A.NSBezierPath.bezierPathWithOvalInRect_(
+                    A.NSMakeRect(13-radius, 13-radius, 2*radius, 2*radius)).fill()
+            else:
+                source = panel.source
+                level = 0
+                if source:
+                    level = source.mic.level if phase == 'Listening' else source.speaker.meter[1]
+                self.wave.append(min(1., math.sqrt(max(0., level)*4)))
+                for i, amplitude in enumerate(self.wave):
+                    h = 3 + 18*amplitude
+                    A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                        A.NSMakeRect(1.5+3.4*i, 13-h/2, 2.5, h), 1.2, 1.2).fill()
+        finally:
+            image.unlockFocus()
+        self.logo.setImage_(image)
 
     def update(self, s, visible, disclosure):
         idle = s.primary == 'Start'
@@ -385,6 +431,12 @@ class MenuBar:
             return
         p.switch(p.home)
         if command:
+            # Draw feedback before synchronous device and settings checks. A
+            # queued Cancel still goes through the session token check.
+            if not self.full and self.visible:
+                mode = 'Control' if p.actions.get() else 'View only'
+                self.controls.update(State('Starting…', mode, 'Cancel'), self.visible, 'Quick Command')
+                self.controls.window.displayIfNeeded()
             p.start(False, command=True)
         else:
             p.start(False, local=local)
@@ -523,6 +575,9 @@ class MenuBar:
             for name in keys.CHOICES:
                 add(name,'quickKey:'+name,ctrl.shortcut.name==name,parent=options)
             options.addItem_(A.NSMenuItem.separatorItem())
+            follow = not local_flags.enabled(keys.NO_FOLLOWUPS)
+            add('Remember follow-ups for 5 minutes', 'quickFollow', follow, parent=options)
+            add('Forget last commands', 'quickForget', enabled=follow, parent=options)
             allowed = local_flags.enabled(keys.live_choice(*ctrl.scope()))
             if allowed:
                 add('Ask before Quick Command again', 'quickReset', parent=options)
@@ -623,6 +678,12 @@ class MenuBar:
             s = state(p)
             if time.monotonic() >= self.check_display:
                 # The list can be empty while displays sleep or reconnect.
+                recent = getattr(p, 'recent', None)
+                if recent and recent.rows:
+                    from proactive_actions import unlocked
+                    recent.expire()
+                    if not unlocked():
+                        recent.clear()
                 screens = A.NSScreen.screens()
                 if screens:
                     self.visible = bounds(screens[0].visibleFrame())
@@ -632,6 +693,7 @@ class MenuBar:
             disclosure = providers+' · All displays + mic · Paid'
             if not self.full and self.visible:
                 self.controls.update(s, self.visible, disclosure)
+                self.controls.animate(p, s)
             key = (s, token, p.proactive.full, self.full, self.save_failed, p.page, p.clip_name, p.agent and p.agent.clip, p.spoken.get(), p.provider.claude,
                    p.backend.get(), p.minutes.get(), p.mic.current(), tuple(p.mic.values),
                    p.demo_on.get(), p.demo_corner.get(), p.detailed.get(), p.spend_alert.get(),

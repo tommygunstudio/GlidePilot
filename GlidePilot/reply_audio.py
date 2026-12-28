@@ -33,6 +33,7 @@ class ReplyAudio:
         # Only one-shot commands can refresh output with the mic closed.
         self.refresh_output = None
         self.finished = False
+        self.meter = (0., 0.)
         self.failed = False
         self.queued = self.rendered = 0
         self.play_until = 0.0
@@ -40,6 +41,7 @@ class ReplyAudio:
     def interrupt(self):
         """Drop queued output and any partial audio without reopening the device."""
         self.epoch += 1
+        self.meter = (0., 0.)
 
     def enable(self, on):
         # A new identity invalidates both queued packets and partial callback
@@ -97,6 +99,12 @@ class ReplyAudio:
                         delay = max(delay, timing.outputBufferDacTime - timing.currentTime)
                     self.play_until = time.monotonic() + delay + pos/rate + .10
                     self.rendered = serial
+
+            if self.refresh_output and pos:
+                # Sample the actual device callback, including partial packets.
+                peak = max(int(out[:pos, 0].max()), -int(out[:pos, 0].min()))
+                if peak > 100:
+                    self.meter = (time.monotonic(), peak / 32768)
 
         self.packets = packets
         self.converter = AudioResampler(format='s16', layout='mono', rate=rate)

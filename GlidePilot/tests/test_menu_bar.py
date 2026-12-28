@@ -222,3 +222,19 @@ class MenuTests(unittest.TestCase):
             app.activationPolicy.return_value = ui.A.NSApplicationActivationPolicyRegular
             self.bar.dock_icon(False)
             app.setActivationPolicy_.assert_called_with(ui.A.NSApplicationActivationPolicyAccessory)
+
+    def test_one_shot_activity_and_speaker_display(self):
+        p=self.live()
+        p.command=True
+        p.live_status='Working'
+        p.activity=('Making a card…',50)
+        with patch.object(ui.time,'monotonic',return_value=10):
+            p.source.speaker.meter=(0,0)
+            self.assertEqual(ui.state(p).title,'Making card…')
+            p.source.speaker.meter=(9.9,.5)
+            self.assertEqual(ui.state(p),ui.State('Speaking','Mic off · View only','Cancel'))
+            p.stop=None
+            p.quick_done_until=10.9
+            self.assertEqual(ui.state(p),ui.State('Done','Mic off','Start'))
+            p.quick_done_until=9
+            self.assertEqual(ui.state(p).title,'View only')

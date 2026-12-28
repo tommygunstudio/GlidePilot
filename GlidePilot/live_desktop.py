@@ -1389,6 +1389,9 @@ class DesktopSource:
         c.work.add(task)
         task.add_done_callback(c.work.discard)
 
+    def note_result(self, kind, outcome):
+        """Quick Command can keep categories without retaining raw tool results."""
+
     async def execute(self,c,item,gen,seq,cancel):
         try:
             async with self.action_lock:
@@ -1446,6 +1449,7 @@ class DesktopSource:
                 self.view=None
                 outcome,reason,result='blocked','unverified','Cannot verify guidance. Do not repeat the mark.'
         if not current():return
+        self.note_result(kind, outcome)
         self.log('action.result',seq=seq,result=outcome,reason=reason)
         self.report('status','Streaming')
         if outcome=='observed':
@@ -1757,6 +1761,7 @@ class DesktopSource:
             cancel.set()
             self.cancel_reason='already_done'
         detail={'message':result} if self.detailed() else {}
+        self.note_result(kind, outcome)
         self.log('action.result',seq=seq,result=outcome,reason=reason,duration_ms=int((time.monotonic()-start)*1000),**detail)
         if self.stop.is_set() or self.closed or gen!=self.generation or (not finish and not current()):return
         if outcome in ('delivered','app_active','verified') and kind!='chat_check':

@@ -337,3 +337,44 @@ class OneCommand(IsolatedAsyncioTestCase):
         await self.step(29)
         await self.step(30.5,True)
         self.assertTrue(s.speaker.finished)
+
+    def test_skip_only_terminal_silence_after_capture(self):
+        voice = b'xy'*960
+        self.mic.read.side_effect = [voice]*25+[q.SILENCE]*50
+        self.capture()
+        self.assertTrue(self.source.capture_done.is_set())
+        self.assertEqual(list(self.source.packets),[voice]*25)
+
+    def test_never_remove_quiet_pause_before_last_word(self):
+        voice = b'xy'*960
+        self.mic.read.side_effect = [voice]+[q.SILENCE]*48+[voice]*25
+        self.capture()
+        self.assertEqual(list(self.source.packets),[voice]+[q.SILENCE]*48+[voice]*2)
+
+    async def test_natural_reply_creates_only_a_short_turn(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.context_scope=((1,2),False)
+        s.record=Mock(secret='private')
+        self.call.transcripts.update(input='Show a circle',output='Here it is.')
+        self.call.chars['output']=11
+        s.note_result('observe','observed')
+        s.note_result('circle','verified')
+        await self.step(20)
+        self.assertIsNone(s.turn)
+        with patch('quick_context.window',return_value=(1,2)):
+            await self.step(25,True)
+        self.assertTrue(s.completed)
+        self.assertEqual(s.turn,dict(request='Show a circle',reply='Here it is.',actions=['circle']))
+
+    async def test_blocked_result_does_not_become_a_success(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.note_result('click','blocked')
+        self.call.chars['output']=22
+        await self.step(20)
+        await self.step(25,True)
+        self.assertFalse(s.completed)
+        self.assertIsNone(s.turn)
