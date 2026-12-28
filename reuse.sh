@@ -12,6 +12,8 @@ if [ -e "$dst" ]; then echo "Use a fresh staging directory" >&2; exit 1; fi
 cp -cR "$src" "$dst"
 d="$dst/Contents"
 pilot="$d/Resources/pilot"
+# Only the staging copy needs to accept new modules and replacement wheels.
+"${PYTHON312:-python3.12}" -I -B macos/bundle_cache.py --prepare-copy "$d/Resources"
 /Library/Developer/CommandLineTools/usr/bin/clang -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -Os -arch arm64 -mmacosx-version-min=14.0 macos/main.c macos/keychain.m -fobjc-arc -framework Foundation -framework Security -o "$d/MacOS/GlidePilot"
 # Install the pinned Mac SDK wheels into the staged private runtime only.
 site="$d/Resources/runtime/lib/python3.12/site-packages"
@@ -45,6 +47,8 @@ build=$(awk '$1=="MAC_BUILD" {print $3}' app_version.py)
 test -n "$build"
 /usr/libexec/PlistBuddy -c "Set CFBundleIdentifier local.glidepilot.optic" -c "Set NSScreenCaptureUsageDescription Capture windows or displays for user-approved agent access, Live sharing and local recordings." -c "Set CFBundleVersion $build" -c "Set CFBundleShortVersionString $build" -c "Set CFBundleDisplayName GlidePilot Build $build" "$d/Info.plist"
 plutil -replace LSUIElement -bool YES "$d/Info.plist"
+"${PYTHON312:-python3.12}" -I -B macos/bundle_cache.py "$d/Resources"
 codesign --force --sign - "$dst"
 codesign --verify --strict "$dst"
 "$d/MacOS/GlidePilot" --smoke-test
+codesign --verify --strict "$dst"

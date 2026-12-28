@@ -5,6 +5,7 @@ import plistlib
 import runpy
 import shutil
 import subprocess
+import sys
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
@@ -76,9 +77,11 @@ def build(runtime, dest, compiler):
         CFBundleExecutable="TestPad",CFBundlePackageType="APPL",CFBundleVersion="2",
         CFBundleIdentifier="local.glidepilot.verificationpad",NSHighResolutionCapable=True)))
     subprocess.run(["codesign","--force","--sign","-",str(helper.parent)],check=True)
+    subprocess.run([sys.executable, "-I", "-B", str(HERE / "bundle_cache.py"), str(resources)], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
     subprocess.run(["codesign", "--verify", "--strict", str(bundle.parent)], check=True)
     subprocess.run([str(binary), "--smoke-test"], check=True, timeout=90)
+    subprocess.run(["codesign", "--verify", "--strict", str(bundle.parent)], check=True)
 
 
 if __name__ == "__main__":

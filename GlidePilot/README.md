@@ -498,6 +498,8 @@ python3 macos/build.py /path/to/standalone/python /path/to/destination
 
 Build 100 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
+Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
+
 ## Isolated desktop check on macOS
 
 Run `GlidePilot.app/Contents/MacOS/GlidePilot --desktop-check` to start a live five-request test using your Codex sign-in. It opens the bundled GlidePilot Test Pad and asks for permission to control that helper. On macOS 27.3, check Privacy & Security → System & App Protection Override. Select only the test pad where available. Normal sessions still require screen recording. The check sends only images of the test form. It permits three specific click targets and a fixed test phrase, with every action restricted to the helper process. Closing the helper or switching focus interrupts the check. It writes a private results.txt under a temporary gp-report- folder.

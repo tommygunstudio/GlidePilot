@@ -1,4 +1,5 @@
 """An edited script must never load. Uses a throwaway signed bundle and a stub runtime."""
+import os
 import plistlib
 from pathlib import Path
 import subprocess
@@ -46,6 +47,40 @@ class Seal(unittest.TestCase):
     def launch(self):
         # An argument keeps the failure on stderr instead of showing an alert.
         return subprocess.run([str(self.binary), '--smoke-test'], capture_output=True, text=True, timeout=20)
+
+    def configure(self, *args):
+        return subprocess.run([sys.executable, '-I', '-B', str(SOURCE/'bundle_cache.py'),
+                               *args, str(self.script.parents[1])], capture_output=True, text=True)
+
+    @unittest.skipIf(sys.platform == "darwin" and os.geteuid() == 0, 'Root can write to read-only directories')
+    def test_external_import_preserves_signature_even_without_dash_b(self):
+        runtime = self.script.parents[1]/'runtime/lib'
+        module = runtime/'fixture_lib.py'
+        module.write_text('value = 42\n')
+        self.script.write_text('from fixture_lib import value\n')
+        self.addCleanup(runtime.chmod, 0o700)
+        self.addCleanup(self.script.parent.chmod, 0o700)
+        self.configure().check_returncode()
+        self.sign('local.glidepilot.optic')
+        self.run_ok(sys.executable, '-I', '-c',
+                    'import sys; assert not sys.dont_write_bytecode; sys.path[:0] = sys.argv[1:]; '
+                    'import app; assert app.value == 42', str(self.script.parent), str(runtime))
+        self.assertFalse(list(self.app.rglob('__pycache__')))
+        self.assertEqual(self.launch().returncode, 0)
+        self.configure('--prepare-copy').check_returncode()
+        (self.script.parent/'added.py').write_text('pass\n')
+        self.assert_refused()
+
+    def test_reject_cached_bundle_before_changing_modes(self):
+        cache = self.script.parents[1]/'runtime/lib/__pycache__'
+        cache.mkdir()
+        before = self.script.parent.stat().st_mode
+        for mode in ((), ('--prepare-copy',)):
+            result = self.configure(*mode)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Python cache in bundle', result.stderr)
+            self.assertEqual(before, self.script.parent.stat().st_mode)
+            self.assertTrue(cache.is_dir())
 
     def test_only_an_untouched_bundle_loads_python(self):
         result = self.launch()
