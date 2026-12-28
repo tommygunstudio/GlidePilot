@@ -160,3 +160,67 @@ class Playback(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(reply_audio.enabled())
             reply_audio.PREFERENCE.write_text('unexpected')
             self.assertFalse(reply_audio.enabled())
+
+    async def test_refresh_after_bluetooth_profile_change(self):
+        def stereo(sd):
+            self.assertIsNone(self.speaker.stream)
+            sd.query_devices.return_value = dict(index=6,default_samplerate=44100,max_output_channels=2)
+        self.speaker.refresh_output = Mock(side_effect=stereo)
+        self.speaker.enable(True)
+        await self.speaker.sync()
+        self.speaker.refresh_output.assert_called_once_with(self.sd)
+        args = self.sd.OutputStream.call_args.kwargs
+        self.assertEqual((args['device'],args['samplerate'],args['channels']), (6,44100,2))
+        for _ in range(30):
+            self.speaker.feed(frame())
+        self.assertEqual(len(self.speaker.packets),30)
+        self.assertTrue((self.render(25000)>0).all())
+        self.assertFalse(self.speaker.drained())
+
+    async def test_retry_switching_bluetooth_profile(self):
+        self.speaker.refresh_output = Mock()
+        first, second = Mock(), Mock()
+        first.start.side_effect = RuntimeError('route switching')
+        self.sd.OutputStream.side_effect = [first,second]
+        self.speaker.enable(True)
+        with patch('reply_audio.asyncio.sleep'):
+            await self.speaker.sync()
+        first.close.assert_called_once()
+        self.assertEqual(self.speaker.refresh_output.call_count,2)
+        self.assertIs(self.speaker.stream,second)
+        self.assertFalse(self.speaker.failed)
+
+    async def test_wait_for_last_partial_callback_and_dac(self):
+        self.speaker.refresh_output = Mock()
+        self.speaker.enable(True)
+        await self.speaker.sync()
+        self.speaker.feed(frame())
+        self.speaker.feed(frame(0))
+        with patch('reply_audio.time') as clock:
+            clock.monotonic.return_value = 20
+            self.assertTrue(self.render(959).any())
+            self.assertEqual(len(self.speaker.packets),1)
+            self.assertFalse(self.speaker.drained())
+            timing = Mock(currentTime=10.0,outputBufferDacTime=10.4)
+            data = np.empty((200,2),dtype=np.int16)
+            self.sd.OutputStream.call_args.kwargs['callback'](data,200,timing,False)
+            self.assertTrue(data[0].any())
+            self.assertFalse(data[1:].any())
+            clock.monotonic.return_value = 20.3
+            self.assertFalse(self.speaker.drained())
+            clock.monotonic.return_value = 20.6
+            self.assertTrue(self.speaker.drained())
+            self.speaker.feed(frame(0))
+            self.assertTrue(self.speaker.drained())
+            self.speaker.feed(frame(-500))
+            self.assertFalse(self.speaker.drained())
+
+    async def test_manual_cancel_does_not_wait_for_quick_reply(self):
+        self.speaker.refresh_output = Mock()
+        self.speaker.enable(True)
+        await self.speaker.sync()
+        self.speaker.feed(frame())
+        self.stop.set()
+        self.assertFalse(self.render(100).any())
+        self.speaker.close()
+        self.sd.OutputStream.return_value.stop.assert_not_called()

@@ -114,11 +114,15 @@ class Mic:
         self.last=0
         self.generation=0
 
-    def open(self):
+    def open(self, *, refresh=False):
         import sounddevice as sd
         # The legacy listener and Stream are mutually exclusive. Never refresh
         # PortAudio while a stream is active or while it is being closed.
         with self.lifecycle:
+            # Only the initial open runs between sessions. Never reinitialize
+            # PortAudio with a live stream. _start re-resolves the chosen name.
+            if refresh and not host.WINDOWS and not self.stop.is_set() and self.stream is None:
+                refresh_audio(sd)
             for attempt, delay in enumerate((0, .35, 1.0), 1):
                 if self.stop.wait(delay):
                     return
@@ -596,7 +600,7 @@ class DesktopSource:
         image=self.picture() if self.goals_only else self.screen.get() # local preflight before billing
         self.log('display.ready',displays=len(self.did.layout) if isinstance(self.did,DesktopMap) else 1,width=image.width,height=image.height)
         if self.stop.is_set(): return
-        self.mic.open()
+        self.mic.open(refresh=True)
         try:
             for _ in range(60):
                 if self.stop.wait(.05) or self.mic.frames: return

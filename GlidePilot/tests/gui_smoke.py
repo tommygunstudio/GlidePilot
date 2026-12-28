@@ -575,6 +575,7 @@ def run():
             panel.events.put(('output','Still captioning'))
             wait(lambda:panel.answer['text']=='Still captioning')
             assert not panel.live_speech.on and not panel.stop.is_set()
+            assert reply_audio.enabled(), 'Transient output loss must preserve the saved choice'
             panel.session_menu.invoke('Spoken responses')
             assert panel.live_speech.on and reply_audio.enabled()
             panel.mute_btn.invoke()

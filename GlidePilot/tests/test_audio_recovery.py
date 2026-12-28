@@ -103,3 +103,11 @@ class Recovery(unittest.TestCase):
             self.mic.open()
         self.assertEqual(self.backend.InputStream.return_value.close.call_count,3)
         self.assertIsNone(self.mic.stream)
+
+    def test_refresh_before_first_mac_capture_keeps_selected_name(self):
+        self.backend.query_devices.return_value=[device('Laptop',48000),device('Headset',16000)]
+        with patch('live_desktop.host.WINDOWS',False):
+            self.mic.open(refresh=True)
+        self.backend._initialize.assert_called_once()
+        self.assertEqual(self.mic.device,(1,'Headset'))
+        self.assertEqual(self.mic.rate,16000)

@@ -6,9 +6,9 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## Build 103 in this checkout
+## Build 104 in this checkout
 
-[Quick Command](GlidePilot/README.md#quick-command-in-mac-build-103) streams speech to OpenAI Live as you talk, including in Claude mode. GlidePilot waits until you finish before running tools. Tap **Control–Option–Space** and speak once. The microphone closes after a pause and sharing ends automatically after the reply. The public downloads above still point to build 100.
+[Quick Command](GlidePilot/README.md#quick-command-in-mac-build-104) streams speech to OpenAI Live as you talk, including in Claude mode. GlidePilot waits until you finish before running tools. Tap **Control–Option–Space** and speak once. The microphone closes after a pause and GlidePilot refreshes your audio output and waits for the spoken reply to finish before ending sharing. The public downloads above still point to build 100.
 
 ## What’s new in build 100
 

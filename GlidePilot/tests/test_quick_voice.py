@@ -280,3 +280,60 @@ class OneCommand(IsolatedAsyncioTestCase):
         self.source.sent_at=51
         await self.step(55)
         await self.step(70,True)
+
+    async def test_prepare_output_only_after_capture_and_before_release(self):
+        s = self.source
+        s.connected()
+        s.last_input = 19
+        self.call.transcripts['input'] = 'Show me'
+        await self.step(20)
+        s.speaker.sync.assert_not_awaited()
+        s.capture_done.set()
+        s.speaker.sync.side_effect = lambda: self.assertFalse(s.released)
+        await self.step(21)
+        await self.step(21.3)
+        self.assertTrue(s.released)
+        self.assertEqual(s.speaker.sync.await_count,2)
+
+    async def test_wait_for_device_even_after_network_audio_stops(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.speaker.enable(True)
+        s.last_audio=20
+        s.speaker.drained=Mock(return_value=False)
+        await self.step(23)
+        await self.step(26)
+        s.speaker.drained.return_value=True
+        await self.step(26.1,True)
+        self.assertTrue(s.speaker.finished)
+        stream=s.speaker.stream=Mock()
+        s.close()
+        stream.stop.assert_called_once()
+        stream.close.assert_called_once()
+
+    async def test_caption_without_audio_is_not_playback(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.speaker.enable(True)
+        self.call.chars['output']=30
+        await self.step(20)
+        await self.step(25)
+        await self.step(31.1,True)
+        self.assertFalse(s.speaker.finished)
+        self.report.assert_called_with('blocked','Voice playback incomplete. Check your audio output.')
+
+    async def test_late_audio_after_captions(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.speaker.enable(True)
+        self.call.chars['output']=30
+        await self.step(20)
+        await self.step(25)
+        s.last_audio=28
+        s.speaker.drained=Mock(return_value=True)
+        await self.step(29)
+        await self.step(30.5,True)
+        self.assertTrue(s.speaker.finished)

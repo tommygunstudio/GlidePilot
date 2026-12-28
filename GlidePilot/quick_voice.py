@@ -7,7 +7,7 @@ import time
 import numpy as np
 
 from live_api import LiveError
-from live_desktop import DesktopSource
+from live_desktop import DesktopSource, refresh_audio
 from proactive_actions import unlocked
 from visual_loop import focus, output_event
 
@@ -50,6 +50,8 @@ class CommandSource(DesktopSource):
         self.busy_at = None
         self.output_chars = 0
         self.target = None
+        self.speaker.refresh_output = refresh_audio
+        self.playback_wait = None
 
     def prepare(self):
         if self.actions:
@@ -60,7 +62,7 @@ class CommandSource(DesktopSource):
         vad = detector()
         if self.stop.is_set():
             return
-        self.mic.open()
+        self.mic.open(refresh=True)
         self.reader = threading.Thread(target=self.capture, args=(vad,), daemon=True)
         self.reader.start()
 
@@ -242,13 +244,17 @@ class CommandSource(DesktopSource):
     async def tick(self, c):
         # The capture thread owns the microphone. Never reconnect it.
         now = time.monotonic()
+        # Open the current output before inviting a reply. Otherwise the first
+        # words can arrive while PortAudio is still opening the device.
+        if self.released or self.capture_done.is_set():
+            await self.speaker.sync()
+            now = time.monotonic()
         if not self.released:
             self.release(c, now)
             if not self.released:
                 return
         if not self.claude_model:
             self.watch_delegation(c, now)
-        await self.speaker.sync()
         if c.chars['output'] != self.output_chars:
             self.output_chars = c.chars['output']
             self.last_caption = now
@@ -257,12 +263,33 @@ class CommandSource(DesktopSource):
                 or (not c.claude and (self.gap_since is not None or
                     (self.waiting_since is not None and not self.first_tool)))):
             self.busy_at = now
+            self.playback_wait = None
             return
         after = self.busy_at or self.sent_at
         reply = max(self.last_audio or 0, self.last_caption or 0)
         if reply >= after:
-            if now - reply < (2.3 if (self.last_audio or 0) >= after else 4):
+            voiced = (self.last_audio or 0) >= after
+            if now - reply < (2.3 if voiced else 4):
+                self.playback_wait = None
                 return
+            if self.speaker.failed:
+                self.report('blocked', 'Voice output failed. Check your audio device before retrying.')
+                c.stop.set()
+                return
+            if self.speaker.request is not None:
+                # Captions and an earlier acknowledgement cannot prove that
+                # the final audio reached the current Mac output.
+                if not voiced or not self.speaker.drained():
+                    if self.playback_wait is None:
+                        self.playback_wait = now
+                    if now - self.playback_wait < 6:
+                        return
+                    self.log('speaker.timeout', packets=self.speaker.rendered)
+                    self.report('blocked', 'Voice playback incomplete. Check your audio output.')
+                    c.stop.set()
+                    return
+                self.speaker.finished = True
+                self.log('speaker.drained', packets=self.speaker.rendered)
             self.log('command.completed')
         elif now - after < 18:
             return

@@ -999,7 +999,10 @@ class StreamPanel:
         if self.source is not None and not failed:
             self.source.speaker.enable(on)
             self.log("speaker.setting",enabled=on)
+        self.speaker_failed=failed
         self.render_spoken(failed)
+        if failed:
+            return  # A temporary device failure must not change the saved preference.
         try:
             reply_audio.save(on)
         except OSError:
@@ -1452,6 +1455,10 @@ class StreamPanel:
                     self.log('log.end',state='finished')
                     self.rehearsing=False
                     self.session_menu.entryconfigure(demo_panel.MENU,state='normal')
+                if getattr(self,'speaker_failed',False) is True:
+                    self.speaker_failed=False
+                    self.spoken.set(reply_audio.enabled())
+                    self.render_spoken()
                 self.stop=self.source=None
                 self.command=False
                 self.goals_only=False
