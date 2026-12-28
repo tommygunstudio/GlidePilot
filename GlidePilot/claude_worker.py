@@ -532,6 +532,14 @@ class ClaudeWorker:
                 self.append(owner, 'commentary', question)
                 c.report('status', 'Streaming')
                 return
+            if (getattr(s,'one_shot',False) is True and s.guidance and not self.check_only
+                    and getattr(s,'lookup',None) and self.request==c.transcripts['input']):
+                receipt = await s.try_mark(c,owner,gen)
+                if receipt:
+                    if self.current(gen):
+                        self.append(owner,'commentary',receipt)
+                        c.report('status','Streaming')
+                    return
             if not end_sharing(self.request):
                 self.append(owner, 'thinking', 'Checking the current shared screen.')
             async with asyncio.timeout(SECONDS):

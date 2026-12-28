@@ -1,4 +1,10 @@
-"""One spoken request. Only Live interprets the words and generates speech."""
+"""One spoken request. OpenAI Live handles recognition, delegation and speech."""
+import asyncio
+from dataclasses import replace
+import annotations
+import quick_ink
+import view_guidance
+from mac_actions import same_patch
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import quick_context
@@ -89,6 +95,9 @@ class CommandSource(DesktopSource):
         self.context_scope = self.turn = None
         self.previous = []
         self.point = None
+        self.ink_window = self.patch = self.lookup = self.lookup_text = None
+        self.ink_receipt = self.ink_ref = self.captured_at = None
+        self.reserved = False
         self.effects = deque(maxlen=12)
         self.private_turn = False
         self.incomplete = False
@@ -97,7 +106,7 @@ class CommandSource(DesktopSource):
         self.previous = []
         self.context_scope = None
         self.point = quick_context.pointer(self.driver, self.did)
-        target = quick_context.window(self.driver)
+        target = self.ink_window = quick_context.window(self.driver)
         if target and recent is not None:
             # A process-local account discriminator, never persisted or transmitted.
             self.context_scope = (target, self.actions, self.claude_model, hash(credentials),
@@ -122,7 +131,9 @@ class CommandSource(DesktopSource):
         with ThreadPoolExecutor(max_workers=1) as pool:
             ready = pool.submit(detector)
             self.prepare_desktop()
-            self.screen.get()
+            first = self.screen.get()
+            if self.guidance and self.point and self.context_scope:
+                self.patch = quick_ink.fingerprint(first,self.point['xy'])
             vad = ready.result()
         if self.stop.is_set():
             return
@@ -159,6 +170,7 @@ class CommandSource(DesktopSource):
                     if samples.max() > 16 or samples.min() < -16:
                         break
                     self.packets.pop()
+            self.captured_at = time.monotonic()
             self.log('command.captured', packets=self.mic.packets)
             self.report('status', 'Working')
             # Publish success only after a clean endpoint and hardware close.
@@ -315,6 +327,114 @@ class CommandSource(DesktopSource):
         if self.released and not self.stop.is_set():
             super().backend(c, event)
 
+    def prepare_mark(self, c, now):
+        # Overlap perception with settling the final transcript. No authority
+        # transfers with this result. Discard it on any change to the words.
+        if (not self.guidance or not self.visual or not self.online or not self.ink_window
+                or self.last_input is None or self.stop.is_set() or c.closed
+                or not self.capture_done.is_set() or now-self.last_input < .06):
+            return
+        text = c.transcripts['input']
+        if self.lookup_text == text:
+            return
+        self.lookup_text = text
+        if self.lookup:
+            self.lookup.cancel()
+            self.lookup = None
+        request = quick_ink.parse(text,self.point,self.previous)
+        if not request:
+            return
+        prior = self.previous[-1] if self.previous else {}
+        async def lookup():
+            try:
+                return await asyncio.to_thread(quick_ink.prepare,self,request,prior)
+            except Exception:
+                return None  # Capture or local Vision unavailable. Use normal guidance.
+        self.lookup = asyncio.create_task(lookup())
+        c.work.add(self.lookup)
+        self.lookup.add_done_callback(c.work.discard)
+        self.log('command.lookup')
+        # A genuine Live client delegation can arrive during the final quiet
+        # period. hold_event keeps it inert until release() checks all gates.
+        if c.claude and not self.owner and not self.reserved:
+            self.reserved = True
+            token = 'gp_guide_ready'
+            c.finish_notices.add(token)
+            c.send(dict(type='session.thinking.append',delegation_id=None,event_id=token,
+                        content='If visual guidance is requested, delegate to the client now. '
+                                'Stay silent. Wait for Quick Command complete and verified results.'))
+
+    async def try_mark(self, c, owner, gen):
+        """Only called by a live, recognized delegation, never by caption events."""
+        cancel, text = self.cancel, self.lookup_text
+        def current():
+            return (self.guidance and self.visual and self.released and self.capture_done.is_set()
+                    and self.online and not self.packets and not self.stop.is_set()
+                    and not self.closed and not c.closed and c.ready and time.monotonic()<c.deadline
+                    and owner and owner == c.delegation_id and owner in c.seen_delegations
+                    and self.generation == gen and not cancel.is_set()
+                    and text == c.transcripts['input'] and self.ink_window
+                    and quick_context.window(self.driver)==self.ink_window and unlocked())
+        if (gen!=1 or not self.lookup or self.ink_receipt or self.view or self.pending or self.calls
+                or self.action_lock.locked() or not current()):
+            return
+        async with self.action_lock:
+            try:
+                prepared = await asyncio.wait_for(asyncio.shield(self.lookup),.35)
+                if not prepared or not current():
+                    return
+                view,args = prepared
+                if (view.generation!=0 or time.monotonic()-view.captured > 1.25
+                        or view.scope!=self.did or view.crop
+                        or args['kind'] not in ('show_arrow','show_circle')):
+                    return
+                step = view_guidance.parse(args)
+            except Exception:
+                return  # No draw attempted. Fall back to ordinary model guidance.
+            self.view = replace(view,generation=gen)
+            # After dispatch, even a lost receipt must never replay a mark.
+            self.ink_receipt = 'Could not verify the guide. Do not repeat it.'
+            try:
+                result = await asyncio.to_thread(annotations.run,self,step,current,same_patch)
+            except Exception:
+                result = ''
+            verified = result.startswith('Verified')
+            if verified:
+                self.ink_receipt = 'The requested guide is verified on screen. Confirm briefly. Do not repeat it.'
+                self.ink_ref = dict(xy=[args['x'],args['y']])
+                self.patch = quick_ink.fingerprint(view.pixels,self.ink_ref['xy'])
+                self.log('command.mark',kind=args['kind'],
+                         duration_ms=round(1000*(time.monotonic()-self.captured_at)))
+            self.note_result(args['kind'],'verified' if verified else 'blocked')
+            self.report('action' if verified else 'blocked',
+                        'Guide drawn.' if verified else 'Could not verify the guide.')
+            return self.ink_receipt
+
+    def responses_mark(self,c,owner):
+        if not self.lookup or not self.released or not self.guidance or c.claude:
+            return
+        gen = self.generation
+        async def show():
+            receipt = await self.try_mark(c,owner,gen)
+            if receipt and not self.stop.is_set() and not self.cancel.is_set() and self.generation==gen:
+                token = 'gp_guide_result'
+                c.finish_notices.add(token)
+                c.send(dict(type='session.thinking.append',delegation_id=None,
+                            event_id=token,content=receipt))
+        task = asyncio.create_task(show())
+        c.work.add(task)
+        task.add_done_callback(c.work.discard)
+
+    async def issue_guidance(self,c,item,gen,seq,cancel):
+        if self.ink_receipt:
+            # The OpenAI worker may already be generating its own tool call.
+            # Return the UI receipt once per call ID without reapplying anything.
+            if not cancel.is_set() and gen==self.generation and not self.stop.is_set():
+                status = 'blocked' if self.incomplete else 'verified'
+                self.return_tool(c,item['call_id'],seq,status,self.ink_receipt)
+            return
+        await super().issue_guidance(c,item,gen,seq,cancel)
+
     def release(self, c, now):
         if not self.online or not self.capture_done.is_set() or self.packets:
             return
@@ -360,6 +480,8 @@ class CommandSource(DesktopSource):
         now = time.monotonic()
         # Open the current output before inviting a reply. Otherwise the first
         # words can arrive while PortAudio is still opening the device.
+        if not self.released and self.capture_done.is_set():
+            self.prepare_mark(c, now)
         if self.released or self.capture_done.is_set():
             await self.speaker.sync()
             now = time.monotonic()
@@ -408,9 +530,13 @@ class CommandSource(DesktopSource):
                 self.completed = True
                 if (self.context_scope and not self.private_turn and unlocked()
                         and quick_context.window(self.driver) == self.context_scope[0]):
-                    ref = quick_context.reference(c.transcripts['input'], self.point, self.previous)
+                    ref = self.ink_ref or quick_context.reference(c.transcripts['input'], self.point, self.previous)
                     self.turn = quick_context.summary(c.transcripts, self.effects,
                                                        getattr(self.record, 'secret', ''), ref)
+                    if self.turn and ref:
+                        patch = self.patch if ref is self.ink_ref or ref is self.point else self.previous[-1].get('_patch')
+                        if patch:
+                            self.turn['_patch'] = patch
             self.log('command.completed')
         elif now - after < 18:
             return
@@ -423,6 +549,7 @@ class CommandSource(DesktopSource):
             self.stop.set()
             self.reader.join()
             self.reader = None
+        self.lookup = None
         self.packets.clear()
         self.previous = []
         super().close()

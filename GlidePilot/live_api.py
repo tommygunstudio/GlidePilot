@@ -409,6 +409,8 @@ class Call:
                 self.delegation_id=delegation
                 if not getattr(self.source,'goal',None):self.input_tail=''
                 if hasattr(self.source,'delegated'):self.source.delegated()
+                if delegation and getattr(self.source,'one_shot',False) is True:
+                    self.source.responses_mark(self,delegation)
                 if isinstance(meta.get('response_id'),str) and hasattr(self.source,'bind_response'):
                     self.source.bind_response(meta['response_id'])
                 last=getattr(self.source,'last_input',None)
