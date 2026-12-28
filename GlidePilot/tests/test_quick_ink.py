@@ -30,6 +30,19 @@ class Targets(unittest.TestCase):
                 self.assertIsNone(ink.parse(phrase,self.point,[]))
         self.assertIsNone(ink.parse('point here',None,[]))
 
+    def test_short_spoken_variants(self):
+        for phrase in ('Draw arrow here.', 'Draw an arrow here', 'Arrow here!',
+                       'Show an arrow pointing here', 'Point here', 'Draw arrow to this',
+                       'Could you draw arrow here, please?', 'Put an arrow where I’m pointing'):
+            with self.subTest(phrase=phrase):
+                result = ink.parse(phrase,self.point,[])
+                self.assertEqual((result.kind,result.xy),('show_arrow',(250,500)))
+        for phrase in ('Circle this', 'draw circle around this', 'Put a circle around this'):
+            self.assertEqual(ink.parse(phrase,self.point,[]).kind,'show_circle')
+        for phrase in ('draw arrow here then click','no, draw arrow here','draw arrow',
+                       'do not draw arrow here','draw arrow here and circle that'):
+            self.assertIsNone(ink.parse(phrase,self.point,[]))
+
     def test_reference_must_still_match(self):
         r = ink.parse('Circle the one we just discussed.',None,[self.turn])
         self.assertEqual(ink.resolve(r,self.image,self.turn)['x'],250)
@@ -91,6 +104,8 @@ class Delegations(unittest.IsolatedAsyncioTestCase):
         s.ink_window=quick_context.window(v.d)
         s.visual=True
         s.screen=v.s.screen
+        from PIL import ImageDraw
+        ImageDraw.Draw(v.image).rounded_rectangle((394,386,606,414),radius=14,fill='#777777')
         s.online=True
         s.speaker.sync=AsyncMock()
         c=self.c=Call(s,s.stop,report,limit=120)
@@ -143,8 +158,63 @@ class Delegations(unittest.IsolatedAsyncioTestCase):
         await self.release()
         await c.claude.task
         self.assertEqual([m.pos for m in self.marks],[(-500,400)])
+        self.assertAlmostEqual(self.marks[0].size[0],212,delta=4)
         self.assertTrue(s.ink_receipt.startswith('The requested guide is verified'))
         self.assertIsNone(c.error)
+
+    async def test_pointer_when_active_app_has_no_window(self):
+        s=self.s
+        self.v.d.workspace.frontmostApplication.return_value.processIdentifier.return_value=1234
+        s.ink_window=None
+        s.pointed_window=ink.pointed_window(s)
+        self.assertIsNotNone(s.pointed_window)
+        await self.prepare('Draw arrow here')
+        await self.release()
+        self.delegate()
+        await asyncio.gather(*self.c.work)
+        self.assertEqual([m.pos for m in self.marks],[(-500,400)])
+
+    async def test_missing_active_window_never_retargets_after_change(self):
+        s=self.s
+        s.ink_window=None
+        s.pointed_window=ink.pointed_window(s)
+        await self.prepare('Draw arrow here')
+        await self.release()
+        self.v.sim.apps[21]=101
+        self.delegate()
+        await asyncio.gather(*self.c.work)
+        self.assertFalse(self.marks)
+
+    async def test_unknown_control_defers_to_provider(self):
+        self.v.image.paste('white',(0,0,*self.v.image.size))
+        await self.prepare()
+        self.assertIsNone(self.s.lookup.result())
+        await self.release()
+        self.delegate()
+        await asyncio.gather(*self.c.work)
+        self.assertFalse(self.marks)
+        self.assertIsNone(self.s.ink_receipt)
+
+    async def test_reservation_cannot_execute_a_partial_request(self):
+        s,c=self.s,self.c
+        s.claude_key='sk-ant-'+'dummy'*6
+        s.claude_model=action_provider.SONNET
+        await c.negotiate(Mock(return_value='ok'),'fake','')
+        self.hear('Draw')
+        await s.tick(c)
+        self.assertFalse(s.reserved)
+        s.capture_done.set()
+        await s.tick(c)
+        self.assertTrue(s.reserved)
+        self.assertIsNone(s.lookup)
+        self.delegate()
+        self.hear(' arrow here')
+        await s.tick(c)
+        self.assertFalse(s.released)
+        self.assertFalse(self.marks)
+        self.assertIsNotNone(s.lookup)
+        await s.lookup
+        self.assertIsNone(c.claude.task)
 
     async def test_no_delegation_no_mark(self):
         await self.prepare()

@@ -9,12 +9,16 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
+import annotations
+import guide_bounds
 import visual_loop as visual
 
 COMMAND = re.compile(
     r'(?:(?:can|could|would) you )?(?:please )?'
-    r'(circle|put a circle around|draw a circle around|point (?:at|to)|'
-    r'(?:draw|put|show) an arrow (?:at|to)) (.+?)(?: please)?')
+    r'(circle|(?:put|draw|show) (?:a )?circle around|point (?:at|to)|'
+    r'(?:(?:draw|put|show) )?(?:an )?arrow (?:at|to)) (.+?)(?:,? please)?')
+POINTER_VERB = re.compile(
+    r'\b(point|(?:(?:draw|put|show) )?(?:an )?arrow)(?: pointing)? (here|where .+?)(,? please)?$')
 HERE = {'this','here','this one','this button','this field','the button here','the pointer','the cursor',
         'where i am pointing',"where i'm pointing",'what i am pointing at'}
 BACK = {'it','that','that one','the same one','the one we just discussed'}
@@ -36,11 +40,16 @@ def words(text):
     return ' '.join(text.casefold().replace('’', "'").split())
 
 
+def guide_prefix(text):
+    return re.match(r'(?:(?:can|could|would) you )?(?:please )?'
+                    r'(?:circle|draw|point|arrow)\b', words(text))
+
+
 def parse(text, point, previous):
     if not text or len(text)>110:
         return
     phrase = words(text).rstrip(' .!?')
-    phrase = re.sub(r'\ban arrow (here|where )',r'an arrow to \1',phrase)
+    phrase = POINTER_VERB.sub(r'\1 to \2\3', phrase)
     match = COMMAND.fullmatch(phrase)
     if not match:
         return
@@ -154,10 +163,47 @@ def resolve(request, image, prior):
     return dict(kind=request.kind,x=x,y=y,text=text)
 
 
+def pointed_window(source):
+    """Bind a shortcut to an actual visible window if the active app has none."""
+    if not source.point:
+        return
+    try:
+        x,y = source.point['xy']
+        located = annotations.location(source.did,source.driver.displays(),None,
+                                       dict(app='Screen',x=x,y=y))
+        if located:
+            display,pos,_ = located
+            driver = source.driver
+            target = visual.hit(visual.stack(driver),pos,display,driver,passive=True)
+            if target and target[0]!=driver.own_pid:
+                return visual.focus(driver,passive=True),target
+    except Exception:
+        return
+
+
 def prepare(source, request, prior):
     view = visual.snapshot(source,dict(kind='observe'),source.generation,passive=True)
     if view.layers or view.crop:
         return
     args = resolve(request,view.pixels,prior)
-    if args:
-        return view,args
+    if not args:
+        return
+    if request.kind=='show_circle' and (request.mode in ('pointer','prior')
+                                        or request.target=='search'):
+        # “This” means the control under the pointer. A point alone is
+        # insufficient evidence for its size. Let the worker inspect uncertain cases.
+        located = annotations.location(source.did,source.did.layout,view,dict(args,app='Screen'))
+        if not located:
+            return
+        display,pos,_ = located
+        field = guide_bounds.field_edges(view.pixels,display[2],source.did.tile(display),pos)
+        if not field:
+            return
+        center,_ = field
+        target = annotations.surface(view.rows,pos,display,source.driver)
+        if target is None or target != annotations.surface(view.rows,center,display,source.driver):
+            return
+        # Keep the original point for the fresh pixel check. fit() uses the
+        # same immutable pixels to recenter and size the rendered outline.
+        args['text'] = ''
+    return view,args

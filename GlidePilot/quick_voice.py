@@ -38,12 +38,12 @@ def detector(model=Path(__file__).resolve().parent/'speech_model'/'silero_vad.on
     return sherpa.VoiceActivityDetector(config, buffer_size_in_seconds=55)
 
 
-def catch_up(packets):
+def catch_up(packets, speed=1.25):
     """Pitch-preserving catch-up for a cold connection. Never speed live input."""
     import av
     graph = av.filter.Graph()
     source = graph.add_abuffer(sample_rate=48000, format='s16', layout='mono')
-    tempo = graph.add('atempo', '1.25')
+    tempo = graph.add('atempo', str(speed))
     sink = graph.add('abuffersink')
     source.link_to(tempo)
     tempo.link_to(sink)
@@ -62,7 +62,7 @@ def catch_up(packets):
         except av.error.EOFError:
             break
     size = len(SILENCE)
-    if abs(len(output) - len(data)/1.25) > 3*size:
+    if abs(len(output) - len(data)/speed) > 3*size:
         raise ValueError('Unexpected audio duration')
     output.extend(bytes(-len(output) % size))
     return [bytes(output[i:i+size]) for i in range(0,len(output),size)]
@@ -98,6 +98,7 @@ class CommandSource(DesktopSource):
         self.ink_window = self.patch = self.lookup = self.lookup_text = None
         self.ink_receipt = self.ink_ref = self.captured_at = None
         self.reserved = False
+        self.pointed_window = None
         self.effects = deque(maxlen=12)
         self.private_turn = False
         self.incomplete = False
@@ -107,6 +108,7 @@ class CommandSource(DesktopSource):
         self.context_scope = None
         self.point = quick_context.pointer(self.driver, self.did)
         target = self.ink_window = quick_context.window(self.driver)
+        self.pointed_window = quick_ink.pointed_window(self) if self.guidance and not target else None
         if target and recent is not None:
             # A process-local account discriminator, never persisted or transmitted.
             self.context_scope = (target, self.actions, self.claude_model, hash(credentials),
@@ -160,14 +162,16 @@ class CommandSource(DesktopSource):
                 self.stop.set()
             return
         if not self.stop.is_set():
-            # Network setup can leave a long queue behind the live mic. After
-            # endpoint detection, omit only near-silent terminal padding. Keep
-            # at least 400 ms of the detector's 1.05 s pause. The sender still
-            # streams silence and waits for late captions before releasing tools.
+            # Only trim a contiguous quiet suffix after the full 1.05 s
+            # endpoint. In view-only mode allow low room noise after the VAD
+            # endpoint, retaining at least 350 ms. Never skip interior pauses.
+            limit, peak = 30, 16
+            if self.guidance:
+                limit, peak = 35, 96
             with self.tail_lock:
-                for _ in range(min(30, len(self.packets))):
+                for _ in range(min(limit, len(self.packets))):
                     samples = np.frombuffer(self.packets[-1], '<i2')
-                    if samples.max() > 16 or samples.min() < -16:
+                    if samples.max() > peak or samples.min() < -peak:
                         break
                     self.packets.pop()
             self.captured_at = time.monotonic()
@@ -201,6 +205,13 @@ class CommandSource(DesktopSource):
                 heard = heard or vad.is_speech_detected()
             if heard or self.online:
                 if lead:
+                    # Only discard quiet pre-roll. Keep at least 400 ms
+                    # including the detector's 160 ms onset confirmation.
+                    while self.guidance and heard and len(lead)>20:
+                        audio = np.frombuffer(lead[0], '<i2')
+                        if audio.max()>96 or audio.min() < -96:
+                            break
+                        lead.popleft()
                     self.packets.extend(lead)
                     lead.clear()
                 self.packets.append(packet)
@@ -245,19 +256,21 @@ class CommandSource(DesktopSource):
         self.online = True
         # The first audio send runs on this same event loop. The capture
         # thread only appends at the right, and locks before trimming the tail.
-        # Preserve the final 600 ms for endpoint padding and live continuation.
+        # Only view-only commands use the shorter reserve and faster replay.
+        # Keep the splice away from newly arriving audio and preserve pitch.
+        reserve, minimum, speed = (14, 40, 1.5) if self.guidance else (30, 60, 1.25)
         with self.tail_lock:
-            count = min(300, len(self.packets) - 30)
-            if count < 60:
+            count = min(300, len(self.packets) - reserve)
+            if count < minimum:
                 return
             # Join the untouched audio at the quietest nearby frame boundary.
             def level(i):
                 return sum(np.abs(np.frombuffer(self.packets[j], '<i2').astype(np.int32)).max()
                            for j in (i-1, i))
-            count = min(range(count, max(59, count-15), -1), key=level)
+            count = min(range(count, max(minimum-1, count-15), -1), key=level)
             original = [self.packets.popleft() for _ in range(count)]
             try:
-                faster = catch_up(original)
+                faster = catch_up(original, speed)
             except Exception:
                 self.packets.extendleft(reversed(original))
                 self.log('command.catchup_unavailable')
@@ -330,11 +343,17 @@ class CommandSource(DesktopSource):
     def prepare_mark(self, c, now):
         # Overlap perception with settling the final transcript. No authority
         # transfers with this result. Discard it on any change to the words.
-        if (not self.guidance or not self.visual or not self.online or not self.ink_window
+        if (not self.guidance or not self.visual or not self.online
+                or not (self.ink_window or self.pointed_window)
                 or self.last_input is None or self.stop.is_set() or c.closed
-                or not self.capture_done.is_set() or now-self.last_input < .06):
+                or not self.capture_done.is_set()):
             return
         text = c.transcripts['input']
+        # Reserve a real delegation on the first relevant speech fragment.
+        # The reservation cannot draw, authorize input or start Claude.
+        if (c.claude and not self.owner and not self.reserved
+                and quick_ink.guide_prefix(text)):
+            self.reserve_guide(c)
         if self.lookup_text == text:
             return
         self.lookup_text = text
@@ -342,7 +361,7 @@ class CommandSource(DesktopSource):
             self.lookup.cancel()
             self.lookup = None
         request = quick_ink.parse(text,self.point,self.previous)
-        if not request:
+        if not request or (not self.ink_window and request.mode!='pointer'):
             return
         prior = self.previous[-1] if self.previous else {}
         async def lookup():
@@ -357,12 +376,15 @@ class CommandSource(DesktopSource):
         # A genuine Live client delegation can arrive during the final quiet
         # period. hold_event keeps it inert until release() checks all gates.
         if c.claude and not self.owner and not self.reserved:
-            self.reserved = True
-            token = 'gp_guide_ready'
-            c.finish_notices.add(token)
-            c.send(dict(type='session.thinking.append',delegation_id=None,event_id=token,
-                        content='If visual guidance is requested, delegate to the client now. '
-                                'Stay silent. Wait for Quick Command complete and verified results.'))
+            self.reserve_guide(c)
+
+    def reserve_guide(self, c):
+        self.reserved = True
+        token = 'gp_guide_ready'
+        c.finish_notices.add(token)
+        c.send(dict(type='session.thinking.append',delegation_id=None,event_id=token,
+                    content='If visual guidance is requested, delegate to the client now. '
+                            'Stay silent. Wait for Quick Command complete and verified results.'))
 
     async def try_mark(self, c, owner, gen):
         """Only called by a live, recognized delegation, never by caption events."""
@@ -373,8 +395,9 @@ class CommandSource(DesktopSource):
                     and not self.closed and not c.closed and c.ready and time.monotonic()<c.deadline
                     and owner and owner == c.delegation_id and owner in c.seen_delegations
                     and self.generation == gen and not cancel.is_set()
-                    and text == c.transcripts['input'] and self.ink_window
-                    and quick_context.window(self.driver)==self.ink_window and unlocked())
+                    and text == c.transcripts['input'] and unlocked()
+                    and (quick_context.window(self.driver)==self.ink_window if self.ink_window
+                         else self.pointed_window and quick_ink.pointed_window(self)==self.pointed_window))
         if (gen!=1 or not self.lookup or self.ink_receipt or self.view or self.pending or self.calls
                 or self.action_lock.locked() or not current()):
             return

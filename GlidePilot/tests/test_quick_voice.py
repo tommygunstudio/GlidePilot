@@ -86,6 +86,21 @@ class OneCommand(IsolatedAsyncioTestCase):
         self.assertEqual(list(s.packets),shortened)
         self.assertFalse(s.released)
 
+    def test_view_only_short_backlog_preserves_pitch_and_live_tail(self):
+        s = self.source
+        s.did = DesktopMap(((1,True,(0,0,1000,800)),))
+        s.actions = False
+        samples = (12000*np.sin(2*np.pi*400*np.arange(90*960)/48000)).astype('<i2')
+        frames = [frame.tobytes() for frame in samples.reshape(-1,960)]
+        s.packets.extend(frames)
+        s.connected()
+        self.assertLess(len(s.packets),74)
+        self.assertGreater(len(s.packets),59)
+        self.assertEqual(list(s.packets)[-14:],frames[-14:])
+        wave = np.frombuffer(b''.join(list(s.packets)[8:48]),'<i2')
+        self.assertAlmostEqual(np.argmax(abs(np.fft.rfft(wave)))/.8,400,delta=3)
+        self.assertFalse(s.released)
+
     def test_unavailable_tempo_filter_preserves_every_packet(self):
         s = self.source
         frames = [bytes([i])*1920 for i in range(160)]
