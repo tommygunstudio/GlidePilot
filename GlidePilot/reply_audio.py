@@ -1,9 +1,11 @@
 """Optional playback of the incoming Live audio track. Never opens an input."""
 import asyncio
+import time
 from collections import deque
 from contextlib import suppress
 import local_flags
 
+import numpy as np
 from av import AudioResampler
 
 from diagnostics import recorder
@@ -28,6 +30,12 @@ class ReplyAudio:
         self.request = self.playing = None
         self.stream = self.converter = None
         self.epoch = 0
+        # Only one-shot commands can refresh output with the mic closed.
+        self.refresh_output = None
+        self.finished = False
+        self.failed = False
+        self.queued = self.rendered = 0
+        self.play_until = 0.0
 
     def interrupt(self):
         """Drop queued output and any partial audio without reopening the device."""
@@ -37,21 +45,30 @@ class ReplyAudio:
         # A new identity invalidates both queued packets and partial callback
         # buffers immediately, even if off/on occurs between two session ticks.
         self.request = object() if on else None
+        self.failed = False
 
     def _open(self, request):
         import sounddevice as sd
+        if self.refresh_output:
+            self.refresh_output(sd)
         info = sd.query_devices(kind='output')
         rate = int(info['default_samplerate'])
         self.rate = rate
         channels = min(2, info['max_output_channels'])
         if rate <= 0 or channels < 1:
             raise ValueError('No audio output')
-        packets = deque(maxlen=10)  # About 200 ms at Live packet size.
+        # Keep normal conversation latency low. Allow a short burst for a
+        # one-shot reply when a Bluetooth output is starting up.
+        packets = deque(maxlen=300 if self.refresh_output else 10)
+        self.queued = self.rendered = 0
+        self.play_until = 0.0
+        serial = 0
+        latency = 0.0
         tail = None
         epoch = self.epoch
 
         def render(out, frames, timing, status):
-            nonlocal tail, epoch
+            nonlocal tail, epoch, serial
             if epoch != self.epoch:
                 epoch = self.epoch
                 tail = None
@@ -62,7 +79,7 @@ class ReplyAudio:
             while pos < frames:
                 if tail is None or not len(tail):
                     try:
-                        packet_epoch, packet = packets.popleft()
+                        packet_epoch, packet, serial = packets.popleft()
                         if packet_epoch != epoch:
                             continue
                         tail = packet
@@ -72,18 +89,33 @@ class ReplyAudio:
                 out[pos:pos+n] = tail[:n, None]
                 tail = tail[n:]
                 pos += n
+                if serial and not len(tail):
+                    # Only publish completion after the last partial callback
+                    # buffer. DAC time is in PortAudio's own clock domain.
+                    delay = latency
+                    if timing is not None:
+                        delay = max(delay, timing.outputBufferDacTime - timing.currentTime)
+                    self.play_until = time.monotonic() + delay + pos/rate + .10
+                    self.rendered = serial
 
         self.packets = packets
         self.converter = AudioResampler(format='s16', layout='mono', rate=rate)
-        self.stream = sd.OutputStream(samplerate=rate, channels=channels,
-                                      dtype='int16', latency='low', callback=render)
+        self.stream = sd.OutputStream(device=info.get('index'), samplerate=rate, channels=channels,
+                                      dtype='int16', latency='high' if self.refresh_output else 'low',
+                                      callback=render)
+        if isinstance(self.stream.latency, (float, int)):
+            latency = max(0., self.stream.latency)
         self.stream.start()
 
     def close(self):
         self.playing = self.converter = None
         stream, self.stream = self.stream, None
         if stream is not None:
-            # close() discards pending audio without waiting for it to play.
+            # Only natural completion gets a graceful PortAudio stop. Mute,
+            # interruption, errors and explicit cancellation stay immediate.
+            if self.finished:
+                with suppress(Exception):
+                    stream.stop()
             with suppress(Exception):
                 stream.close()
             self.log("speaker.closed")
@@ -93,6 +125,7 @@ class ReplyAudio:
         self.log('speaker.error', exc=exc)
         if self.request is request:
             self.enable(False)
+            self.failed = True
             self.report('speaker_error', None)
 
     async def sync(self):
@@ -110,7 +143,17 @@ class ReplyAudio:
         if request is None or self.stop.is_set() or self.request is not request:
             return
         try:
-            await asyncio.to_thread(self._open, request)
+            try:
+                await asyncio.to_thread(self._open, request)
+            except Exception:
+                if not self.refresh_output:
+                    raise
+                # A headset can still be switching from hands-free to stereo.
+                await asyncio.to_thread(self.close)
+                await asyncio.sleep(.35)
+                if self.stop.is_set() or self.request is not request:
+                    return
+                await asyncio.to_thread(self._open, request)
             self.playing = request
             self.log("speaker.open",rate=self.rate)
         except Exception as exc:
@@ -123,7 +166,22 @@ class ReplyAudio:
             return
         try:
             for packet in self.converter.resample(frame):
-                self.packets.append((self.epoch, packet.to_ndarray().reshape(-1)))
+                data = packet.to_ndarray().reshape(-1)
+                serial = 0
+                if self.refresh_output:
+                    if len(self.packets) == self.packets.maxlen:
+                        raise RuntimeError('Audio output stalled')
+                    # WebRTC sends silence continuously. Track only packets
+                    # containing sound, not an ever-moving empty-queue target.
+                    if np.max(data, initial=0) > 100 or np.min(data, initial=0) < -100:
+                        self.queued += 1
+                        serial = self.queued
+                self.packets.append((self.epoch, data, serial))
         except Exception as exc:
             # A playback problem must never disconnect voice input or captions.
             self._failed(request, exc)
+
+    def drained(self):
+        """The most recent voiced packet reached its scheduled playback time."""
+        return (self.queued > 0 and self.rendered == self.queued
+                and time.monotonic() >= self.play_until)

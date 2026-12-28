@@ -56,6 +56,7 @@ class StreamPanel:
     def __init__(self,pilot):
         self.p=pilot
         self.log=diagnostics.current
+        self.command=False
         self.stop=self.source=None
         self.live_overlay=None
         self.activity=None
@@ -998,7 +999,10 @@ class StreamPanel:
         if self.source is not None and not failed:
             self.source.speaker.enable(on)
             self.log("speaker.setting",enabled=on)
+        self.speaker_failed=failed
         self.render_spoken(failed)
+        if failed:
+            return  # A temporary device failure must not change the saved preference.
         try:
             reply_audio.save(on)
         except OSError:
@@ -1061,7 +1065,7 @@ class StreamPanel:
         self.mute_btn.effect(text='Unmute mic' if muted else 'Mute mic',
                              style='start' if muted else 'secondary')
         self.session_menu.entryconfigure(self.mute_index,label='Unmute microphone' if muted else 'Mute microphone',
-            state='normal' if self.stop and not self.testing and not self.stop.is_set() else 'disabled')
+            state='normal' if self.stop and not self.testing and not self.command and not self.stop.is_set() else 'disabled')
         if muted:
             self.levels=[0.0]*len(self.meter)
             self.mute_badge.place(x=WIDTH-PAD-100,y=77,width=100,height=38)
@@ -1071,7 +1075,7 @@ class StreamPanel:
         self.show_status(self.live_status)
 
     def toggle_mic(self):
-        if self.testing or not self.source or not self.stop or self.stop.is_set():return
+        if getattr(self,'command',False) or self.testing or not self.source or not self.stop or self.stop.is_set():return
         mic=self.source.mic
         mic.set_muted(not mic.muted)
         if getattr(self.source,'voice_goals',None):
@@ -1106,6 +1110,11 @@ class StreamPanel:
                 self.live_detail=detail
                 detail+=' · '+('Claude '+action_provider.MODELS[self.backend.get()].split()[0]
                                if self.provider and self.provider.claude else action_models.short_name(self.backend.get()))
+            if self.command:
+                from quick_voice import MAX_SECONDS
+                self.session_limit=min(self.session_limit or MAX_SECONDS, MAX_SECONDS)
+                self.elapsed=False
+                self.live_detail=detail='Quick Command · '+mode
             if self.goals_only:
                 self.session_limit=60
                 self.elapsed=False
@@ -1118,13 +1127,13 @@ class StreamPanel:
             else:
                 self.live_speech.place(x=PAD,y=430)
             self.fees.configure(fg=MUTED,text='No API charges' if self.local else 'Estimated Live cost · Terra extra' if self.goals_only else 'Est. video cost · Model and tool charges extra')
-            if self.testing:
+            if self.testing or self.command:
                 self.mute_btn.place_forget()
             else:
                 self.mute_btn.place(x=PAD,y=484)
-            width=INNER if self.testing else INNER-170
+            width=INNER if self.testing or self.command else INNER-170
             self.stop_btn.configure(width=width)
-            self.stop_btn.effect(w=width,text='End test' if self.testing else 'End & mute')
+            self.stop_btn.effect(w=width,text='End test' if self.testing else 'Cancel' if self.command else 'End & mute')
             self.stop_btn.place(x=WIDTH-PAD-width,y=484)
             self.switch(self.live)
             if self.overlay_only() and not self.testing and not self.goals_only:
@@ -1174,7 +1183,7 @@ class StreamPanel:
         else:
             self.events.put(('mic_grant',not self.permission_needed()))
 
-    def start(self,test,*,local=False,goals_only=False):
+    def start(self,test,*,local=False,goals_only=False,command=False):
         if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
         if self.agent:return
         if self.stop or self.typing_cancel:return
@@ -1261,6 +1270,7 @@ class StreamPanel:
                 return
         if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
+        self.command=command
         self.lock(True)
         self.show_status('Test card only' if test else 'Starting microphone' if goals_only else 'Starting displays and microphone')
         def report(k,v):
@@ -1275,7 +1285,11 @@ class StreamPanel:
                 did=DesktopMap(driver.displays())
                 mic=self.inputs[self.mic.current()]
                 log('devices.selected',displays=len(did.layout),mic_index=int(mic[0]))
-                self.source=DesktopSource(driver,did,mic,actions,report,self.stop)
+                source_type=DesktopSource
+                if command:
+                    from quick_voice import CommandSource
+                    source_type=CommandSource
+                self.source=source_type(driver,did,mic,actions,report,self.stop)
                 self.source.goals_only=goals_only
                 if not local:
                     if self.provider:
@@ -1385,6 +1399,10 @@ class StreamPanel:
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
+                # The command reader reports Listening and Working at the actual
+                # microphone boundaries. Network status must not override them.
+                if self.command and v not in ('Listening','Working'):continue
+                if self.command and title=='Working':self.render_mic(True)
                 self.show_status(title)
             if k=='speaker_error' and self.source and self.source.speaker.request is None and self.spoken.get():
                 self.spoken.set(False)
@@ -1437,7 +1455,12 @@ class StreamPanel:
                     self.log('log.end',state='finished')
                     self.rehearsing=False
                     self.session_menu.entryconfigure(demo_panel.MENU,state='normal')
+                if getattr(self,'speaker_failed',False) is True:
+                    self.speaker_failed=False
+                    self.spoken.set(reply_audio.enabled())
+                    self.render_spoken()
                 self.stop=self.source=None
+                self.command=False
                 self.goals_only=False
                 self.lock(False)
                 if self.memory_error:self.notice_text(self.memory_error,True)

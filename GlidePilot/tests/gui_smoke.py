@@ -575,6 +575,7 @@ def run():
             panel.events.put(('output','Still captioning'))
             wait(lambda:panel.answer['text']=='Still captioning')
             assert not panel.live_speech.on and not panel.stop.is_set()
+            assert reply_audio.enabled(), 'Transient output loss must preserve the saved choice'
             panel.session_menu.invoke('Spoken responses')
             assert panel.live_speech.on and reply_audio.enabled()
             panel.mute_btn.invoke()
@@ -694,6 +695,10 @@ def run():
                         assert not c.window.canBecomeKeyWindow() and not c.window.canBecomeMainWindow()
                         assert c.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
                         assert c.start.acceptsFirstMouse_(None) and not c.window.ignoresMouseEvents()
+                        assert bar.commands is not None
+                        from command_shortcut import LiveShortcut
+                        assert isinstance(bar.commands, LiveShortcut)
+                        assert bar.item.menu().indexOfItemWithTitle_('Quick Command settings') >= 0
                         invoke('Settings…')
                         assert s.settings.winfo_ismapped()
                         s.finish_settings()

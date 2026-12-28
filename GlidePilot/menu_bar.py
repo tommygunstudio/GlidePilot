@@ -89,6 +89,12 @@ def state(p):
         return State('Ending…', '', '')
     if p.testing:
         return State('Demo test' if p.rehearsing else 'API test', 'Mic off', 'End test')
+    if getattr(p,'command',False) is True:
+        title = p.live_status
+        if title not in ('Listening', 'Working', 'Speaking'):
+            title = 'Starting…'
+        detail = ('Mic off · ' if title in ('Working','Speaking') else '') + mode
+        return State(title, detail, 'Cancel')
     muted = p.source is not None and p.source.mic.muted
     title = 'Mic muted' if muted else p.live_status
     if title not in ('Listening', 'Working', 'Speaking', 'Mic muted', 'Local navigation'):
@@ -271,6 +277,7 @@ class MenuBar:
         self.menu_key = self.visible = None
         self.check_display = 0
         self.restart_after = 0
+        self.commands = None
         self.full = local_flags.enabled(FULL_APP)
         self.save_failed = False
         try:
@@ -280,12 +287,23 @@ class MenuBar:
             button.setImage_(symbol('paperplane.fill', 15))
             button.setAccessibilityLabel_('GlidePilot')
             self.apply_mode()
+            try:
+                from command_shortcut import LiveShortcut
+                self.commands = LiveShortcut(self)
+                diagnostics.current('command.ready', enabled=self.commands.shortcut.name!='Off',
+                                    count=sum(int(field.saved) for field in
+                                        (self.p.provider.openai_field, self.p.provider.anthropic_field)))
+            except Exception as exc:
+                diagnostics.current('ui.exception', exc=exc)
             self.tick(initial=True)
         except Exception:
             self.close()
             raise
 
     def close(self):
+        if getattr(self, 'commands', None):
+            self.commands.close()
+            self.commands = None
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
@@ -358,7 +376,7 @@ class MenuBar:
             p.switch(p.home)
         self.withdraw()
 
-    def start(self, local=False):
+    def start(self, local=False, *, command=False):
         p = self.p
         if p.stop or p.agent or p.typing_cancel or time.monotonic() < self.restart_after:
             return
@@ -366,7 +384,10 @@ class MenuBar:
             self.show()
             return
         p.switch(p.home)
-        p.start(False, local=local)
+        if command:
+            p.start(False, command=True)
+        else:
+            p.start(False, local=local)
         if not p.stop:
             self.show()
 
@@ -402,6 +423,9 @@ class MenuBar:
             return
         if token is not session_token(p):
             return  # Never replay a menu action in a later session.
+        if key.startswith('quick') and self.commands and not token:
+            self.commands.dispatch(key)
+            return
         if key == 'goals' and not token:
             p.proactive.show()
             self.show()
@@ -490,8 +514,27 @@ class MenuBar:
             menu.addItem_(A.NSMenuItem.separatorItem())
 
         add('GlidePilot  ·  '+s.title+'  ·  '+s.detail)
+        if editable and self.commands:
+            import command_shortcut as keys
+            ctrl = self.commands
+            options = group('Quick Command settings')
+            if ctrl.warning:
+                add(ctrl.warning, parent=options)
+            for name in keys.CHOICES:
+                add(name,'quickKey:'+name,ctrl.shortcut.name==name,parent=options)
+            options.addItem_(A.NSMenuItem.separatorItem())
+            allowed = local_flags.enabled(keys.live_choice(*ctrl.scope()))
+            if allowed:
+                add('Ask before Quick Command again', 'quickReset', parent=options)
+            else:
+                add('First press asks before sharing', parent=options)
+            add('Open at login · '+ctrl.login,'quickLogin',ctrl.login=='On',ctrl.login!='Unavailable',options)
         if editable:
             add(disclosure)
+            shortcut = self.commands.shortcut.name if self.commands else 'Off'
+            suffix = '    '+shortcut if shortcut != 'Off' else ''
+            if self.commands:
+                add('Quick voice command'+suffix, 'quickRun')
             add('Start sharing · '+s.title, 'start')
         elif not idle:
             if s.mic:
@@ -568,6 +611,14 @@ class MenuBar:
             token = session_token(p)
             if self.target.session is not None and token is None:
                 self.restart_after = time.monotonic()+0.5
+            if getattr(self, 'commands', None) and self.commands.shortcut.events:
+                try:
+                    self.commands.pump()
+                except Exception as exc:
+                    diagnostics.current('ui.exception', exc=exc)
+                    p.notice_text('Quick Command failed. Check the Live controls.', True)
+                    self.show()
+                token = session_token(p)
             self.target.session = token
             s = state(p)
             if time.monotonic() >= self.check_display:

@@ -38,6 +38,11 @@ for lib in "$site"/jiter/*.so "$site"/pydantic_core/*.so; do
     codesign --force --sign - "$lib"
 done
 "$d/Resources/runtime/bin/python3.12" -I -B -c 'import anthropic; assert anthropic.__version__=="2.25.0"'
+# Reusing the runtime must not re-sign retired modules from a previous build.
+for module in "$pilot"/*.py; do
+    [ -f "$module" ] || continue
+    rm -f "$module"
+done
 cp tests/voice_smoke.py "$pilot/"
 cp *.py "$pilot/"
 cp tests/gui_smoke.py "$pilot/"
