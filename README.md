@@ -6,6 +6,10 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
+## Build 101 in this checkout
+
+Press **Control–Option–Space** to type, or enable paid OpenAI voice transcription and hold the shortcut to dictate. [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-101) supports local commands, AI guidance and optional control. The public links above still point to build 100.
+
 ## What’s new in build 100
 
 Use the paper plane in the Mac menu bar to open **Proactive Mode**. Start with **Missions → Sort copies**, choose a small test folder, select **Start now** and **Ask first**, then save. Turn on **Watch goals** and approve the run. Check the new **GlidePilot Sorted** folder. This uses no API and keeps the originals.

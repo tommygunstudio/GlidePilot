@@ -694,6 +694,12 @@ def run():
                         assert not c.window.canBecomeKeyWindow() and not c.window.canBecomeMainWindow()
                         assert c.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
                         assert c.start.acceptsFirstMouse_(None) and not c.window.ignoresMouseEvents()
+                        assert bar.commands is not None
+                        from command_panel import Card
+                        card = Card()
+                        assert card.window.canBecomeKeyWindow() and not card.window.canBecomeMainWindow()
+                        assert card.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
+                        card.window.close()
                         invoke('Settings…')
                         assert s.settings.winfo_ismapped()
                         s.finish_settings()

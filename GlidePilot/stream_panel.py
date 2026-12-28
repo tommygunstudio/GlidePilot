@@ -614,7 +614,7 @@ class StreamPanel:
         except Exception as exc:self.demo_failed(exc)
 
     def test_demo(self):
-        if self.stop or self.typing_cancel or self.page is not self.home:return
+        if vars(self).get('quick_busy') or self.stop or self.typing_cancel or self.page is not self.home:return
         import Quartz as q
         if not q.CGPreflightScreenCaptureAccess():
             self.notice_text('Allow screen recording and reopen GlidePilot.',True)
@@ -741,7 +741,7 @@ class StreamPanel:
             self.recording_label.configure(text='Saving recording…')
 
     def test_codex(self):
-        if self.stop or self.typing_cancel or self.page is not self.home:return
+        if vars(self).get('quick_busy') or self.stop or self.typing_cancel or self.page is not self.home:return
         if not self.actions.get():
             self.notice_text('Enable Control my Mac to test typing while muted.',True)
             return
@@ -818,6 +818,7 @@ class StreamPanel:
         return getattr(self,'proactive',None) is not None and self.proactive.running is not None
 
     def start_agent(self, *, auto=False):
+        if vars(self).get('quick_busy'):return
         if self.goal_running():return
         if host.WINDOWS or self.stop or self.agent or self.typing_cancel:return
         if self.page is not (self.settings if auto else self.home):return
@@ -1010,6 +1011,9 @@ class StreamPanel:
                 self.notice_text('Use headphones to keep replies out of your mic.' if on else '')
 
     def toggle_actions(self):
+        if vars(self).get('quick_busy'):
+            self.end()
+            return
         if self.goal_running():return
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
@@ -1175,6 +1179,7 @@ class StreamPanel:
             self.events.put(('mic_grant',not self.permission_needed()))
 
     def start(self,test,*,local=False,goals_only=False):
+        if vars(self).get('quick_busy'):return
         if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
         if self.agent:return
         if self.stop or self.typing_cancel:return
@@ -1453,6 +1458,10 @@ class StreamPanel:
         self.timer=self.win.after(80,self.poll)
 
     def end(self):
+        if vars(self).get('quick_busy'):
+            self.quick_busy.set()
+            if self.p.bar:self.p.bar.commands.dismiss()
+            return
         if getattr(self,'proactive',None) and self.proactive.listener:
             self.proactive.stop_voice()
             return self.proactive.show()

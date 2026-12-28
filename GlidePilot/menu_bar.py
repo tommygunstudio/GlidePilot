@@ -65,11 +65,14 @@ def listening(p):
 
 
 def session_token(p):
+    if vars(p).get('quick_busy'):return p.quick_busy
     if listening(p):return p.proactive.listener
     return p.proactive.running if running(p) else (p.agent or p.stop or p.typing_cancel)
 
 
 def state(p):
+    if vars(p).get('quick_busy'):
+        return State('Command', 'Stopping…' if p.quick_busy.is_set() else p.command_status, 'Cancel')
     if listening(p):
         return State('Voice goals', 'Local mic', 'Stop listening')
     if running(p):
@@ -271,6 +274,7 @@ class MenuBar:
         self.menu_key = self.visible = None
         self.check_display = 0
         self.restart_after = 0
+        self.commands = None
         self.full = local_flags.enabled(FULL_APP)
         self.save_failed = False
         try:
@@ -280,12 +284,23 @@ class MenuBar:
             button.setImage_(symbol('paperplane.fill', 15))
             button.setAccessibilityLabel_('GlidePilot')
             self.apply_mode()
+            try:
+                from command_panel import Commands
+                self.commands = Commands(self)
+                diagnostics.current('command.ready', enabled=self.commands.shortcut.name!='Off',
+                                    count=sum(int(field.saved) for field in
+                                        (self.p.provider.openai_field, self.p.provider.anthropic_field)))
+            except Exception as exc:
+                diagnostics.current('ui.exception', exc=exc)
             self.tick(initial=True)
         except Exception:
             self.close()
             raise
 
     def close(self):
+        if getattr(self, 'commands', None):
+            self.commands.close()
+            self.commands = None
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
@@ -402,6 +417,13 @@ class MenuBar:
             return
         if token is not session_token(p):
             return  # Never replay a menu action in a later session.
+        if vars(p).get('quick_busy'):
+            if key=='end':
+                self.commands.dismiss()
+            return
+        if key.startswith('quick') and self.commands:
+            self.commands.dispatch(key)
+            return
         if key == 'goals' and not token:
             p.proactive.show()
             self.show()
@@ -460,7 +482,7 @@ class MenuBar:
 
     def menu(self, s, disclosure):
         p = self.p
-        idle = not (p.agent or p.stop or p.typing_cancel or running(p) or listening(p))
+        idle = not (vars(p).get('quick_busy') or p.agent or p.stop or p.typing_cancel or running(p) or listening(p))
         editable = idle and p.page in (p.home, p.settings)
         menu = A.NSMenu.alloc().initWithTitle_('GlidePilot')
         menu.setAutoenablesItems_(False)
@@ -490,6 +512,18 @@ class MenuBar:
             menu.addItem_(A.NSMenuItem.separatorItem())
 
         add('GlidePilot  ·  '+s.title+'  ·  '+s.detail)
+        if editable and self.commands:
+            from command_panel import keys, VOICE
+            ctrl = self.commands
+            add('Quick Command…    '+ctrl.shortcut.name, 'quick')
+            options = group('Quick Command settings')
+            if ctrl.warning:
+                add(ctrl.warning, parent=options)
+            for name in keys.CHOICES:
+                add(name,'quickKey:'+name,ctrl.shortcut.name==name,parent=options)
+            options.addItem_(A.NSMenuItem.separatorItem())
+            add('Voice via OpenAI · Paid', 'quickVoice', local_flags.enabled(VOICE), parent=options)
+            add('Open at login · '+ctrl.login,'quickLogin',ctrl.login=='On',ctrl.login!='Unavailable',options)
         if editable:
             add(disclosure)
             add('Start sharing · '+s.title, 'start')

@@ -192,7 +192,7 @@ class Proactive:
         if not any(g.pending and g.action=='remind' for g in q.goals.values()):
             self.alerts.sync(q,now,False)
             return
-        allowed = not (p.stop or p.agent or self.listener or self.running or p.typing_cancel) and jobs.unlocked()
+        allowed = not (vars(p).get('quick_busy') or p.stop or p.agent or self.listener or self.running or p.typing_cancel) and jobs.unlocked()
         if allowed and self.alerts.action(q,now):
             self.refresh_due()
         self.alerts.sync(q,now,allowed)
@@ -279,7 +279,7 @@ class Proactive:
 
     def idle(self):
         p = self.p
-        return not (p.stop or p.agent or p.typing_cancel or self.running or p.provider.testing
+        return not (vars(p).get('quick_busy') or p.stop or p.agent or p.typing_cancel or self.running or p.provider.testing
                     or p.win.grab_current())
 
     def start(self, uid, manual=True):
