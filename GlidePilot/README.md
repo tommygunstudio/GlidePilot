@@ -1,12 +1,12 @@
 # GlidePilot Build 104 for macOS
 
-> [Download build 100 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 104 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
-[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt)
+[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt)
 
 ## Quick Command in Mac build 104
 
-**Tap Control–Option–Space and say one request when you see Listening.** Try “Show me where to export this.” After about a second of silence the microphone closes. GlidePilot handles the request and speaks the result using your OpenAI Live voice. Sharing ends automatically and the guides clear after the reply plays. Tap again or choose **Cancel** to stop early. Choose **Start** for an ongoing conversation.
+**Tap Control–Option–Space and say one request when you see Listening.** Try “Show me where to export this.” After about a second of silence the microphone closes. GlidePilot handles the request and, with **Spoken responses** on, reads the result in your OpenAI Live voice. Sharing ends automatically and the guides clear after the reply plays. Tap again or choose **Cancel** to stop early. Choose **Start** for an ongoing conversation.
 
 - GlidePilot refreshes the audio devices before listening and keeps your selected microphone by name. Quick Command checks the Mac’s current output again after the microphone closes, so a Bluetooth headset can switch to stereo. It waits for the output callback to finish the last spoken packet and allows for the device’s playback delay. If playback stalls, GlidePilot reports it and ends the session without turning off your saved voice setting. Cancel still stops immediately.
 - Paid sharing starts when you tap. Audio streams to Live while you speak. GlidePilot buffers the opening words in memory while connecting. It uses a local detector only to find speech and silence. Tools wait for the microphone to close, the audio queue to drain and the transcript to settle. Silence, interrupted capture and overlong commands cancel execution. Audio and screen data already shared can still incur charges. Begin within 8 seconds and finish within 45 seconds including pauses. The paid exchange lasts up to two minutes or your shorter timer. **Spoken responses** and language follow your Live settings.
@@ -71,7 +71,7 @@ Reminders and folder reports need no AI. Shortcuts run with your privileges and 
 
 ## Menu bar and overlay
 
-Build 100 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+Build 104 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
 
 - **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
 - **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
@@ -474,7 +474,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 100` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 104` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
