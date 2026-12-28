@@ -56,6 +56,7 @@ class StreamPanel:
     def __init__(self,pilot):
         self.p=pilot
         self.log=diagnostics.current
+        self.command=False
         self.stop=self.source=None
         self.live_overlay=None
         self.activity=None
@@ -614,7 +615,7 @@ class StreamPanel:
         except Exception as exc:self.demo_failed(exc)
 
     def test_demo(self):
-        if vars(self).get('quick_busy') or self.stop or self.typing_cancel or self.page is not self.home:return
+        if self.stop or self.typing_cancel or self.page is not self.home:return
         import Quartz as q
         if not q.CGPreflightScreenCaptureAccess():
             self.notice_text('Allow screen recording and reopen GlidePilot.',True)
@@ -741,7 +742,7 @@ class StreamPanel:
             self.recording_label.configure(text='Saving recording…')
 
     def test_codex(self):
-        if vars(self).get('quick_busy') or self.stop or self.typing_cancel or self.page is not self.home:return
+        if self.stop or self.typing_cancel or self.page is not self.home:return
         if not self.actions.get():
             self.notice_text('Enable Control my Mac to test typing while muted.',True)
             return
@@ -818,7 +819,6 @@ class StreamPanel:
         return getattr(self,'proactive',None) is not None and self.proactive.running is not None
 
     def start_agent(self, *, auto=False):
-        if vars(self).get('quick_busy'):return
         if self.goal_running():return
         if host.WINDOWS or self.stop or self.agent or self.typing_cancel:return
         if self.page is not (self.settings if auto else self.home):return
@@ -1011,9 +1011,6 @@ class StreamPanel:
                 self.notice_text('Use headphones to keep replies out of your mic.' if on else '')
 
     def toggle_actions(self):
-        if vars(self).get('quick_busy'):
-            self.end()
-            return
         if self.goal_running():return
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
@@ -1065,7 +1062,7 @@ class StreamPanel:
         self.mute_btn.effect(text='Unmute mic' if muted else 'Mute mic',
                              style='start' if muted else 'secondary')
         self.session_menu.entryconfigure(self.mute_index,label='Unmute microphone' if muted else 'Mute microphone',
-            state='normal' if self.stop and not self.testing and not self.stop.is_set() else 'disabled')
+            state='normal' if self.stop and not self.testing and not self.command and not self.stop.is_set() else 'disabled')
         if muted:
             self.levels=[0.0]*len(self.meter)
             self.mute_badge.place(x=WIDTH-PAD-100,y=77,width=100,height=38)
@@ -1075,7 +1072,7 @@ class StreamPanel:
         self.show_status(self.live_status)
 
     def toggle_mic(self):
-        if self.testing or not self.source or not self.stop or self.stop.is_set():return
+        if getattr(self,'command',False) or self.testing or not self.source or not self.stop or self.stop.is_set():return
         mic=self.source.mic
         mic.set_muted(not mic.muted)
         if getattr(self.source,'voice_goals',None):
@@ -1110,6 +1107,11 @@ class StreamPanel:
                 self.live_detail=detail
                 detail+=' · '+('Claude '+action_provider.MODELS[self.backend.get()].split()[0]
                                if self.provider and self.provider.claude else action_models.short_name(self.backend.get()))
+            if self.command:
+                from quick_voice import MAX_SECONDS
+                self.session_limit=min(self.session_limit or MAX_SECONDS, MAX_SECONDS)
+                self.elapsed=False
+                self.live_detail=detail='Quick Command · '+mode
             if self.goals_only:
                 self.session_limit=60
                 self.elapsed=False
@@ -1122,13 +1124,13 @@ class StreamPanel:
             else:
                 self.live_speech.place(x=PAD,y=430)
             self.fees.configure(fg=MUTED,text='No API charges' if self.local else 'Estimated Live cost · Terra extra' if self.goals_only else 'Est. video cost · Model and tool charges extra')
-            if self.testing:
+            if self.testing or self.command:
                 self.mute_btn.place_forget()
             else:
                 self.mute_btn.place(x=PAD,y=484)
-            width=INNER if self.testing else INNER-170
+            width=INNER if self.testing or self.command else INNER-170
             self.stop_btn.configure(width=width)
-            self.stop_btn.effect(w=width,text='End test' if self.testing else 'End & mute')
+            self.stop_btn.effect(w=width,text='End test' if self.testing else 'Cancel' if self.command else 'End & mute')
             self.stop_btn.place(x=WIDTH-PAD-width,y=484)
             self.switch(self.live)
             if self.overlay_only() and not self.testing and not self.goals_only:
@@ -1178,8 +1180,7 @@ class StreamPanel:
         else:
             self.events.put(('mic_grant',not self.permission_needed()))
 
-    def start(self,test,*,local=False,goals_only=False):
-        if vars(self).get('quick_busy'):return
+    def start(self,test,*,local=False,goals_only=False,command=False):
         if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
         if self.agent:return
         if self.stop or self.typing_cancel:return
@@ -1266,6 +1267,7 @@ class StreamPanel:
                 return
         if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
+        self.command=command
         self.lock(True)
         self.show_status('Test card only' if test else 'Starting microphone' if goals_only else 'Starting displays and microphone')
         def report(k,v):
@@ -1280,7 +1282,11 @@ class StreamPanel:
                 did=DesktopMap(driver.displays())
                 mic=self.inputs[self.mic.current()]
                 log('devices.selected',displays=len(did.layout),mic_index=int(mic[0]))
-                self.source=DesktopSource(driver,did,mic,actions,report,self.stop)
+                source_type=DesktopSource
+                if command:
+                    from quick_voice import CommandSource
+                    source_type=CommandSource
+                self.source=source_type(driver,did,mic,actions,report,self.stop)
                 self.source.goals_only=goals_only
                 if not local:
                     if self.provider:
@@ -1390,6 +1396,8 @@ class StreamPanel:
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
+                if self.command and v=='Streaming':title='Working'
+                if self.command and title=='Working':self.render_mic(True)
                 self.show_status(title)
             if k=='speaker_error' and self.source and self.source.speaker.request is None and self.spoken.get():
                 self.spoken.set(False)
@@ -1443,6 +1451,7 @@ class StreamPanel:
                     self.rehearsing=False
                     self.session_menu.entryconfigure(demo_panel.MENU,state='normal')
                 self.stop=self.source=None
+                self.command=False
                 self.goals_only=False
                 self.lock(False)
                 if self.memory_error:self.notice_text(self.memory_error,True)
@@ -1458,10 +1467,6 @@ class StreamPanel:
         self.timer=self.win.after(80,self.poll)
 
     def end(self):
-        if vars(self).get('quick_busy'):
-            self.quick_busy.set()
-            if self.p.bar:self.p.bar.commands.dismiss()
-            return
         if getattr(self,'proactive',None) and self.proactive.listener:
             self.proactive.stop_voice()
             return self.proactive.show()

@@ -65,14 +65,11 @@ def listening(p):
 
 
 def session_token(p):
-    if vars(p).get('quick_busy'):return p.quick_busy
     if listening(p):return p.proactive.listener
     return p.proactive.running if running(p) else (p.agent or p.stop or p.typing_cancel)
 
 
 def state(p):
-    if vars(p).get('quick_busy'):
-        return State('Command', 'Stopping…' if p.quick_busy.is_set() else p.command_status, 'Cancel')
     if listening(p):
         return State('Voice goals', 'Local mic', 'Stop listening')
     if running(p):
@@ -92,6 +89,12 @@ def state(p):
         return State('Ending…', '', '')
     if p.testing:
         return State('Demo test' if p.rehearsing else 'API test', 'Mic off', 'End test')
+    if getattr(p,'command',False) is True:
+        title = p.live_status
+        if title not in ('Listening', 'Working', 'Speaking'):
+            title = 'Starting…'
+        detail = ('Mic off · ' if title in ('Working','Speaking') else '') + mode
+        return State(title, detail, 'Cancel')
     muted = p.source is not None and p.source.mic.muted
     title = 'Mic muted' if muted else p.live_status
     if title not in ('Listening', 'Working', 'Speaking', 'Mic muted', 'Local navigation'):
@@ -285,8 +288,8 @@ class MenuBar:
             button.setAccessibilityLabel_('GlidePilot')
             self.apply_mode()
             try:
-                from command_panel import Commands
-                self.commands = Commands(self)
+                from command_shortcut import LiveShortcut
+                self.commands = LiveShortcut(self)
                 diagnostics.current('command.ready', enabled=self.commands.shortcut.name!='Off',
                                     count=sum(int(field.saved) for field in
                                         (self.p.provider.openai_field, self.p.provider.anthropic_field)))
@@ -373,7 +376,7 @@ class MenuBar:
             p.switch(p.home)
         self.withdraw()
 
-    def start(self, local=False):
+    def start(self, local=False, *, command=False):
         p = self.p
         if p.stop or p.agent or p.typing_cancel or time.monotonic() < self.restart_after:
             return
@@ -381,7 +384,10 @@ class MenuBar:
             self.show()
             return
         p.switch(p.home)
-        p.start(False, local=local)
+        if command:
+            p.start(False, command=True)
+        else:
+            p.start(False, local=local)
         if not p.stop:
             self.show()
 
@@ -417,11 +423,7 @@ class MenuBar:
             return
         if token is not session_token(p):
             return  # Never replay a menu action in a later session.
-        if vars(p).get('quick_busy'):
-            if key=='end':
-                self.commands.dismiss()
-            return
-        if key.startswith('quick') and self.commands:
+        if key.startswith('quick') and self.commands and not token:
             self.commands.dispatch(key)
             return
         if key == 'goals' and not token:
@@ -482,7 +484,7 @@ class MenuBar:
 
     def menu(self, s, disclosure):
         p = self.p
-        idle = not (vars(p).get('quick_busy') or p.agent or p.stop or p.typing_cancel or running(p) or listening(p))
+        idle = not (p.agent or p.stop or p.typing_cancel or running(p) or listening(p))
         editable = idle and p.page in (p.home, p.settings)
         menu = A.NSMenu.alloc().initWithTitle_('GlidePilot')
         menu.setAutoenablesItems_(False)
@@ -513,19 +515,26 @@ class MenuBar:
 
         add('GlidePilot  ·  '+s.title+'  ·  '+s.detail)
         if editable and self.commands:
-            from command_panel import keys, VOICE
+            import command_shortcut as keys
             ctrl = self.commands
-            add('Quick Command…    '+ctrl.shortcut.name, 'quick')
             options = group('Quick Command settings')
             if ctrl.warning:
                 add(ctrl.warning, parent=options)
             for name in keys.CHOICES:
                 add(name,'quickKey:'+name,ctrl.shortcut.name==name,parent=options)
             options.addItem_(A.NSMenuItem.separatorItem())
-            add('Voice via OpenAI · Paid', 'quickVoice', local_flags.enabled(VOICE), parent=options)
+            allowed = local_flags.enabled(keys.live_choice(*ctrl.scope()))
+            if allowed:
+                add('Ask before Quick Command again', 'quickReset', parent=options)
+            else:
+                add('First press asks before sharing', parent=options)
             add('Open at login · '+ctrl.login,'quickLogin',ctrl.login=='On',ctrl.login!='Unavailable',options)
         if editable:
             add(disclosure)
+            shortcut = self.commands.shortcut.name if self.commands else 'Off'
+            suffix = '    '+shortcut if shortcut != 'Off' else ''
+            if self.commands:
+                add('Quick voice command'+suffix, 'quickRun')
             add('Start sharing · '+s.title, 'start')
         elif not idle:
             if s.mic:
@@ -602,6 +611,14 @@ class MenuBar:
             token = session_token(p)
             if self.target.session is not None and token is None:
                 self.restart_after = time.monotonic()+0.5
+            if getattr(self, 'commands', None) and self.commands.shortcut.events:
+                try:
+                    self.commands.pump()
+                except Exception as exc:
+                    diagnostics.current('ui.exception', exc=exc)
+                    p.notice_text('Quick Command failed. Check the Live controls.', True)
+                    self.show()
+                token = session_token(p)
             self.target.session = token
             s = state(p)
             if time.monotonic() >= self.check_display:

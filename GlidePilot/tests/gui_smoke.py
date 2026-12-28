@@ -695,11 +695,9 @@ def run():
                         assert c.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
                         assert c.start.acceptsFirstMouse_(None) and not c.window.ignoresMouseEvents()
                         assert bar.commands is not None
-                        from command_panel import Card
-                        card = Card()
-                        assert card.window.canBecomeKeyWindow() and not card.window.canBecomeMainWindow()
-                        assert card.window.styleMask() & menu_bar.A.NSWindowStyleMaskNonactivatingPanel
-                        card.window.close()
+                        from command_shortcut import LiveShortcut
+                        assert isinstance(bar.commands, LiveShortcut)
+                        assert bar.item.menu().indexOfItemWithTitle_('Quick Command settings') >= 0
                         invoke('Settings…')
                         assert s.settings.winfo_ismapped()
                         s.finish_settings()

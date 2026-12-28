@@ -115,3 +115,117 @@ def login(change=False):
         if not (result[0] if isinstance(result, tuple) else result) and service.status() != 2:
             raise RuntimeError('Check Login Items in System Settings.')
     return {0:'Off', 1:'On', 2:'Needs approval'}.get(service.status(), 'Unavailable')
+
+
+def live_choice(control, claude):
+    """Build 101's audio-clip preference never authorizes a Live screen share."""
+    mode = 'control' if control else 'view'
+    provider = 'claude' if claude else 'openai'
+    return host.DATA/f'command-live-{mode}-{provider}.txt'
+
+
+def confirm_live(name, control, claude):
+    import AppKit as A
+    alert = A.NSAlert.alloc().init()
+    alert.setMessageText_('Enable paid Quick Command?')
+    alert.setInformativeText_(
+        'Speak once. The microphone closes after a pause. OpenAI receives this request, all displays and enabled context. ' +
+        ('Claude receives delegated requests, recent speech, screenshots and enabled context. '
+         if claude else '') +
+        ('Control my Mac is on. GlidePilot can operate your apps.' if control else
+         'View only. GlidePilot can explain and draw without operating your Mac.') +
+        '\n\nSharing ends after the reply. This saves one-tap commands for this mode and provider. Press the shortcut again '
+        'to cancel. Change this in Quick Command settings.')
+    alert.addButtonWithTitle_('Enable and listen')
+    alert.addButtonWithTitle_('Cancel').setKeyEquivalent_('\x1b')
+    alert.window().setLevel_(A.NSStatusWindowLevel)
+    return alert.runModal() == A.NSAlertFirstButtonReturn
+
+
+class LiveShortcut:
+    """Run one spoken command or stop current sharing."""
+    def __init__(self, bar):
+        self.bar = bar
+        self.shortcut = Shortcut()
+        self.held = False
+        self.warning = ''
+        try:
+            self.shortcut.choose(read(), persist=False)
+        except RuntimeError:
+            self.warning = 'Shortcut busy · choose another'
+        try:
+            self.login = login()
+        except Exception:
+            self.login = 'Unavailable'
+
+    def close(self):
+        self.shortcut.close()
+
+    def scope(self):
+        p = self.bar.p
+        return bool(p.actions.get()), bool(p.provider.claude)
+
+    def dispatch(self, key):
+        import local_flags
+        if key == 'quickRun':
+            self.toggle()
+        elif key == 'quickLogin':
+            self.login = login(True)
+        elif key == 'quickReset':
+            local_flags.save(live_choice(*self.scope()), False)
+        elif key.startswith('quickKey:'):
+            self.shortcut.choose(key.split(':', 1)[1])
+            self.held = False
+            self.warning = ''
+        self.bar.menu_key = None
+
+    def can_start(self):
+        from proactive_actions import unlocked
+        p = self.bar.p
+        return (p.page in (p.home, p.settings) and not self.bar.target.tracking
+                and not (p.stop or p.agent or p.typing_cancel or p.proactive.running
+                         or p.proactive.listener or p.provider.testing or p.win.grab_current())
+                and time.monotonic() >= self.bar.restart_after and unlocked())
+
+    def toggle(self):
+        import local_flags
+        p = self.bar.p
+        if p.stop:
+            # Stop even if connecting, muted, awaiting review or in the full app.
+            if not (p.testing or p.local or p.goals_only or p.stop.is_set()):
+                p.end()
+            return
+        if not self.can_start():
+            return
+        scope = self.scope()
+        path = live_choice(*scope)
+        if not local_flags.enabled(path):
+            try:
+                if not confirm_live(self.shortcut.name, *scope):
+                    return
+            finally:
+                # A key pressed in the disclosure must never start another call.
+                self.shortcut.events.clear()
+                self.held = False
+            if not self.can_start() or self.scope() != scope:
+                return
+            local_flags.save(path, True)
+            self.bar.menu_key = None
+        self.bar.start(command=True)
+
+    def pump(self):
+        events = self.shortcut.events
+        while events:
+            pressed, stamp = events.popleft()
+            if not pressed:
+                self.held = False
+                continue
+            if self.held:
+                continue
+            self.held = True
+            if self.shortcut.name == 'Off':
+                continue
+            # After a UI stall or session teardown, never turn an old stop into a start.
+            if not self.bar.p.stop and (stamp < self.bar.restart_after or time.monotonic()-stamp > 1):
+                continue
+            self.toggle()
