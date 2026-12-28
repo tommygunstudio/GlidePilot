@@ -70,6 +70,50 @@ class OneCommand(IsolatedAsyncioTestCase):
         self.assertEqual([s.pcm()[0] for _ in range(counter-1)],list(range(2,counter+1)))
         self.assertEqual(s.pcm(), q.SILENCE)
 
+    def test_connection_backlog_is_shorter_and_pitch_is_preserved(self):
+        samples = (12000*np.sin(2*np.pi*400*np.arange(192*960)/48000)).astype('<i2')
+        s = self.source
+        frames = [frame.tobytes() for frame in samples.reshape(-1,960)]
+        s.packets.extend(frames)
+        s.connected()
+        shortened = list(s.packets)
+        self.assertLess(len(shortened),175)
+        self.assertGreater(len(shortened),145)
+        self.assertEqual(shortened[-30:],frames[-30:])
+        signal = np.frombuffer(b"".join(shortened[10:60]),'<i2')
+        self.assertAlmostEqual(np.argmax(abs(np.fft.rfft(signal))),400,delta=2)
+        s.connected()
+        self.assertEqual(list(s.packets),shortened)
+        self.assertFalse(s.released)
+
+    def test_unavailable_tempo_filter_preserves_every_packet(self):
+        s = self.source
+        frames = [bytes([i])*1920 for i in range(160)]
+        s.packets.extend(frames)
+        with patch.object(q,'catch_up',side_effect=RuntimeError):
+            s.connected()
+        self.assertEqual(list(s.packets), frames)
+        self.assertFalse(s.released)
+
+    async def test_fast_close_only_after_completion_and_channel_flush(self):
+        s, c = self.source, self.call
+        ch = SimpleNamespace(bufferedAmount=0)
+        with patch('live_api.asyncio.sleep',new_callable=AsyncMock) as wait:
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,50)
+            wait.reset_mock()
+            s.completed = True
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,5)
+            wait.reset_mock()
+            ch.bufferedAmount=16
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,50)
+            wait.reset_mock()
+            c.closed=True
+            await c.wait_for_close(ch)
+            wait.assert_not_awaited()
+
     def test_silence_aborts_without_execution(self):
         self.clock.monotonic.side_effect = [20,29]
         self.mic.last=29

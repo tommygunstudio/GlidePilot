@@ -196,6 +196,49 @@ class Client(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(KEY,rows)
                 self.assertNotIn('unlogged',rows)
 
+    def released_command(self):
+        from quick_voice import CommandSource
+        self.s.one_shot = self.s.released = True
+        self.s.early_owners = set()
+        self.s.hold_event = CommandSource.hold_event.__get__(self.s)
+
+    async def test_quick_view_only_starts_with_detail_and_overview(self):
+        await self.guidance()
+        self.released_command()
+        self.s.point = dict(xy=[250,500])
+        self.s.previous = []
+        self.utterance('What does this do?')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertEqual(self.api.await_count,1)
+        content = self.api.call_args.kwargs['messages'][0]['content']
+        self.assertEqual(sum(p['type']=='image' for p in content),2)
+        self.assertIn('Reference near (500,500)',str(content))
+        self.assertIsNotNone(self.s.view.crop)
+        self.assertEqual(self.offered(),['mac_guidance'])
+        self.assertFalse(self.f.v.posts)
+
+    async def test_quick_followup_after_pointer_moved(self):
+        await self.guidance()
+        self.released_command()
+        self.s.point = dict(xy=[750,500])
+        self.s.previous = [dict(reference=dict(xy=[250,500]))]
+        self.utterance('Explain the one we just discussed')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertLess(self.s.view.crop[0],250)
+        self.assertFalse(self.f.v.posts)
+
+    async def test_quick_control_still_opens_on_full_desktop(self):
+        self.released_command()
+        self.s.point = dict(xy=[250,500])
+        self.s.previous = []
+        self.utterance('What does this do?')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertIsNone(self.s.view.crop)
+        self.assertFalse(self.f.v.posts)
+
     async def test_one_guidance_call_for_numbered_tour(self):
         await self.guidance()
         self.utterance('Give me a numbered tour of both windows')

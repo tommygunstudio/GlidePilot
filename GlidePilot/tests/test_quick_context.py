@@ -34,6 +34,16 @@ class References(TestCase):
         s.bind(self.recent, (key, ''))
         return s
 
+    def test_reference_is_optional_and_expires_with_turn(self):
+        a,b = dict(xy=[200,200]),dict(xy=[700,700])
+        row = context.summary(dict(input="What is this?"), [], "", a)
+        self.assertEqual(context.reference("Circle it instead",b,[row]),a)
+        self.assertEqual(context.reference("And this?",b,[row]),b)
+        self.assertIsNone(context.reference("Circle it",b,[]))
+        self.assertIsNone(context.reference("Give a full tour",b,[row]))
+        self.assertIsNone(context.reference("same",b,[dict(request="unrelated")]))
+        self.assertIsNone(context.summary(dict(input="password is secret"), [], "", a))
+
     def test_window_without_ax(self):
         self.assertEqual(context.window(self.driver), (42, 11))
         self.driver.foreground.assert_not_called()

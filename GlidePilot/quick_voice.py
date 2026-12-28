@@ -32,6 +32,36 @@ def detector(model=Path(__file__).resolve().parent/'speech_model'/'silero_vad.on
     return sherpa.VoiceActivityDetector(config, buffer_size_in_seconds=55)
 
 
+def catch_up(packets):
+    """Pitch-preserving catch-up for a cold connection. Never speed live input."""
+    import av
+    graph = av.filter.Graph()
+    source = graph.add_abuffer(sample_rate=48000, format='s16', layout='mono')
+    tempo = graph.add('atempo', '1.25')
+    sink = graph.add('abuffersink')
+    source.link_to(tempo)
+    tempo.link_to(sink)
+    graph.configure()
+    # Pad both ends so the filter can flush even a very short final syllable.
+    data = b''.join([SILENCE]*3 + packets + [SILENCE]*3)
+    frame = av.AudioFrame(format='s16', layout='mono', samples=len(data)//2)
+    frame.sample_rate = 48000
+    frame.planes[0].update(data)
+    source.push(frame)
+    source.push(None)
+    output = bytearray()
+    while True:
+        try:
+            output.extend(sink.pull().to_ndarray().tobytes())
+        except av.error.EOFError:
+            break
+    size = len(SILENCE)
+    if abs(len(output) - len(data)/1.25) > 3*size:
+        raise ValueError('Unexpected audio duration')
+    output.extend(bytes(-len(output) % size))
+    return [bytes(output[i:i+size]) for i in range(0,len(output),size)]
+
+
 class CommandSource(DesktopSource):
     """Stream from the first tap. Keep the action boundary on the Live event loop."""
     one_shot = True
@@ -185,8 +215,11 @@ class CommandSource(DesktopSource):
                 self.claude_prefix = len(worker['instructions'])
             worker['instructions'] += context
         options['instructions'] += context + (
-            ' Quick Command mode. Listen to one streamed spoken request. Wait for the '
-            'Quick Command complete signal before speaking or delegating. No greeting, '
+            ' Quick Command mode. Listen to one streamed spoken request. ' +
+            ('For work needing tools, delegate to the client immediately while listening. '
+             'GlidePilot will hold the delegation until the microphone closes. '
+             if self.claude_options else 'Wait for Quick Command complete before delegating. ') +
+            'Speak only after Quick Command complete. No greeting, '
             'acknowledgment or invitation to continue. Consider the whole utterance, '
             'including corrections. Follow the normal delegation and safety rules. '
             'If unclear, explain briefly without acting. Give a short spoken answer '
@@ -195,7 +228,30 @@ class CommandSource(DesktopSource):
         return options
 
     def connected(self):
+        if self.online or self.stop.is_set():
+            return
         self.online = True
+        # The first audio send runs on this same event loop. The capture
+        # thread only appends at the right, and locks before trimming the tail.
+        # Preserve the final 600 ms for endpoint padding and live continuation.
+        with self.tail_lock:
+            count = min(300, len(self.packets) - 30)
+            if count < 60:
+                return
+            # Join the untouched audio at the quietest nearby frame boundary.
+            def level(i):
+                return sum(np.abs(np.frombuffer(self.packets[j], '<i2').astype(np.int32)).max()
+                           for j in (i-1, i))
+            count = min(range(count, max(59, count-15), -1), key=level)
+            original = [self.packets.popleft() for _ in range(count)]
+            try:
+                faster = catch_up(original)
+            except Exception:
+                self.packets.extendleft(reversed(original))
+                self.log('command.catchup_unavailable')
+                return
+            self.packets.extendleft(reversed(faster))
+        self.log('command.catchup', packets=count-len(faster))
 
     def pcm(self):
         if not self.online or self.stop.is_set() or not self.packets:
@@ -285,7 +341,8 @@ class CommandSource(DesktopSource):
                     content='Quick Command complete. The microphone is off. Use the entire '
                             'spoken request including corrections. Ignore provisional plans. ' +
                             ('The delegated request is running. Wait for its result.' if delegated else
-                             'Delegate once if needed, or answer briefly.')))
+                             'Answer immediately from the stream if clear. For work requiring tools, '
+                             'delegate once now. No preamble or progress narration.')))
         if delegated and not self.stop.is_set():
             # Start once, using the complete request assembled by ClaudeWorker.
             c.seen_delegations[self.owner] = len(c.seen_delegations) + 1
@@ -351,8 +408,9 @@ class CommandSource(DesktopSource):
                 self.completed = True
                 if (self.context_scope and not self.private_turn and unlocked()
                         and quick_context.window(self.driver) == self.context_scope[0]):
+                    ref = quick_context.reference(c.transcripts['input'], self.point, self.previous)
                     self.turn = quick_context.summary(c.transcripts, self.effects,
-                                                       getattr(self.record, 'secret', ''))
+                                                       getattr(self.record, 'secret', ''), ref)
             self.log('command.completed')
         elif now - after < 18:
             return

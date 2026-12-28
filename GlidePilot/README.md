@@ -1,14 +1,16 @@
-# GlidePilot Build 105 for macOS
+# GlidePilot Build 106 for macOS
 
 > [Download build 104 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt)
 
-## Quick Command in Mac build 105
+## Quick Command in Mac build 106
 
 Point at a control and ask “What does this do?” or highlight visible text and ask “Explain this.” Try “Circle it instead” on your next tap. GlidePilot uses the pointer at the shortcut, the visible selection and a fresh screen. Keep the intended window in front. The pointer is a reference only. View-only requests cannot enter text or click.
 
-**Short follow-ups** are on by default. For up to five minutes, GlidePilot can include the last three brief requests, replies and action categories with your next Quick Command in the same window. This context goes to OpenAI and to Claude when delegated in mixed mode. The buffer lives in memory and excludes screenshots, clipboard contents and raw tool responses. Your existing optional logs and task memory have separate settings. A different window at the next request, control mode, provider or display layout starts fresh. Cancelling clears the buffer. Use **Quick Command settings → Forget last commands** to clear it or uncheck **Remember follow-ups for 5 minutes** to disable it.
+**Faster startup and follow-ups.** If connection takes time, GlidePilot can send the buffered part of your speech at 1.25× tempo with pitch preserved. It keeps the microphone live at normal speed and waits for the complete request before running tools. In view-only Claude mode, a delegated question about “this” or “it” can start with a close-up and overview from one fresh capture. The pointer is a hint. Claude can zoom back out if needed. After playback finishes, GlidePilot spends less time waiting for the connection to close.
+
+**Short follow-ups** are on by default. For up to five minutes, GlidePilot can include the last three brief requests, replies, relevant pointer locations and action categories with your next Quick Command in the same window. This context goes to OpenAI and to Claude when delegated in mixed mode. The buffer lives in memory and excludes screenshots, clipboard contents and raw tool responses. Your existing optional logs and task memory have separate settings. A different window at the next request, control mode, provider or display layout starts fresh. Cancelling clears the buffer. Use **Quick Command settings → Forget last commands** to clear it or uncheck **Remember follow-ups for 5 minutes** to disable it.
 
 The floating controls pulse during startup and work. The bars follow your mic while listening and the audio output during playback. A short checkmark means the exchange ended normally. Confirm important changes in the target app. Press the shortcut again to cancel and wait for idle before starting a correction. There is no always-on microphone or universal undo.
 
@@ -79,7 +81,7 @@ Reminders and folder reports need no AI. Shortcuts run with your privileges and 
 
 ## Menu bar and overlay
 
-Build 105 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+Build 106 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
 
 - **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
 - **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
@@ -482,7 +484,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 105` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 106` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -514,7 +516,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 105 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 106 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
 

@@ -1,6 +1,7 @@
 """Volatile Quick Command references. No screenshots, clipboard, AX values or files."""
 from collections import deque
 import json
+import re
 import time
 
 from desktop import contains
@@ -86,11 +87,22 @@ class Recent:
         self.rows.append((time.monotonic(), turn))
 
 
-def summary(transcripts, kinds, secrets):
+def reference(request, point, previous):
+    """A hint for a fresh observation only. Never a target for an action."""
+    if re.search(r'\b(this|here|pointing|pointer|cursor|under my mouse)\b', request, re.I):
+        return point
+    if previous and re.search(r'\b(it|that|same|instead|previous|just discussed|just explained)\b', request, re.I):
+        return previous[-1].get('reference')
+    return None
+
+
+def summary(transcripts, kinds, secrets, reference=None):
     # Do not turn a truncated command, credential or a chat draft into a reference.
     request = transcripts.get('input', '').strip()
     if not request or len(request) > 480 or any(k.startswith('chat_') for k in kinds):
         return None
     row = dict(request=request, reply=transcripts.get('output', '').strip()[:280],
                actions=list(kinds)[-6:])
+    if reference:
+        row["reference"] = reference
     return row if clean(row, secrets) == row else None

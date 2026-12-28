@@ -619,11 +619,24 @@ class ClaudeWorker:
         step = dict(kind='observe', app='Frontmost', text='', x=0, y=0, delta=0)
         return await self.tool(gen, 'mac_control', dict(actions=[step]), review=review)
 
+    async def opening_view(self, gen):
+        # The first view-only Quick Command observation can use the same
+        # read-only zoom tool the worker would otherwise request next.
+        s = self.source
+        if (s.guidance and getattr(s, 'one_shot', False) is True and s.released
+                and s.view is None and not self.check_only):
+            from quick_context import reference
+            point = reference(self.request, s.point, s.previous)
+            if point:
+                x, y = point['xy']
+                return await self.tool(gen, 'mac_guidance', dict(kind='magnify', text='', x=x, y=y))
+        return await self.observe(gen)
+
     async def conversation(self, gen, owner):
         s, c = self.source, self.call
         if end_sharing(self.request):
             return await self.disconnect(gen, owner)
-        initial = await self.observe(gen)
+        initial = await self.opening_view(gen)
         if not s.view or not any(b['type']=='image' for b in initial):
             raise Failure('No fresh screen image. Claude did not act.')
         context = dict(context=self.context, recent=list(self.history),

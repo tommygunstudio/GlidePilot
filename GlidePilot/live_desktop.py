@@ -1081,6 +1081,14 @@ class DesktopSource:
         if self.guidance:
             basis=('Close-up. Observe to zoom out.' if view.crop else 'All displays. Ignore blank gaps.')
             basis+=' Use positions relative to this image.'
+            if (getattr(self, 'one_shot', False) is True and self.claude_model
+                    and previous is None and kind=='magnify' and view.crop and outcome=='observed'):
+                overview=True
+                left,top,width,height=view.crop
+                rx=round(1000*(args['x']-left)/width)
+                ry=round(1000*(args['y']-top)/height)
+                basis+=f' Reference near ({rx},{ry}) in this close-up. Verify from current pixels. ' \
+                       'Answer or mark directly if clear. Observe for a different target.'
         else:
             basis=('Detail crop [x,y,width,height] in Screen units '+str(view.crop)+
                    '. Use app Detail on this image. The view remains selected. Use observe to zoom out.' if view.crop else

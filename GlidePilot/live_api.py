@@ -504,6 +504,16 @@ class Call:
             options['model']=action_models.LUNA
             return await asyncio.to_thread(offer,key,session,sdp)
 
+    async def wait_for_close(self,ch):
+        # Only a completed Quick Command has already waited for playback and
+        # stopped capture. Give its close message time to leave the local queue.
+        quick = (getattr(self.source,'one_shot',False) is True
+                 and getattr(self.source,'completed',False) is True)
+        for i in range(50):
+            if self.closed or (quick and i >= 5 and getattr(ch,'bufferedAmount',None) == 0):
+                break
+            await asyncio.sleep(.05)
+
     async def run(self,key,offer=exchange):
         # No external STUN service. The API supplies the remote candidates.
         def unexpected(loop,context):
@@ -572,9 +582,7 @@ class Call:
                 self.source.close()
                 if not self.closed and self.ready and ch.readyState=='open':
                     self.send({'type':'session.close'})
-                    for _ in range(50):
-                        if self.closed: break
-                        await asyncio.sleep(.05)
+                    await self.wait_for_close(ch)
             finally:
                 await peer.close()
                 self.log('peer.end',closed=self.closed,ready=self.ready,state='failed' if self.error else 'closed')
