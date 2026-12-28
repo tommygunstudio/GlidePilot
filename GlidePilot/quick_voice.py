@@ -1,6 +1,7 @@
 """One spoken request. Only Live interprets the words and generates speech."""
 from collections import deque
 from pathlib import Path
+import threading
 import time
 
 import numpy as np
@@ -8,7 +9,7 @@ import numpy as np
 from live_api import LiveError
 from live_desktop import DesktopSource
 from proactive_actions import unlocked
-from visual_loop import focus
+from visual_loop import focus, output_event
 
 SILENCE = bytes(1920)  # Live mono 48 kHz / 20 ms
 MAX_SECONDS = 120
@@ -29,53 +30,23 @@ def detector(model=Path(__file__).resolve().parent/'speech_model'/'silero_vad.on
     return sherpa.VoiceActivityDetector(config, buffer_size_in_seconds=55)
 
 
-def capture(mic, stop, report, vad):
-    """Return a complete utterance or nothing. Close input before any network work."""
-    packets = deque()
-    pending = np.empty(0, dtype=np.float32)
-    heard = False
-    try:
-        mic.open()
-        if stop.is_set():
-            return deque()
-        report('status', 'Listening')
-        start = time.monotonic()
-        while not stop.is_set():
-            now = time.monotonic()
-            if now - mic.last > 3 or mic.dropped or mic.overflows:
-                raise LiveError('Audio interrupted. Command discarded.')
-            if not heard and now - start >= 8:
-                raise LiveError('No speech detected. Try the shortcut again.')
-            if now - start >= 45 or len(packets) >= 2250:
-                raise LiveError('Command too long. Nothing sent. Use Start for ongoing Live.')
-            if not mic.frames:
-                stop.wait(.005)
-                continue
-            packet = mic.read()
-            packets.append(packet)
-            samples = np.frombuffer(packet, '<i2').reshape(-1, 3).mean(axis=1, dtype=np.float32)
-            pending = np.concatenate((pending, samples / 32768))
-            while len(pending) >= 512:
-                vad.accept_waveform(pending[:512])
-                pending = pending[512:]
-                heard = heard or vad.is_speech_detected()
-                if not vad.empty():
-                    # Remove only part of the detector's trailing second of silence.
-                    for _ in range(min(len(packets), 32)):
-                        packets.pop()
-                    return packets
-            if not heard and len(packets) > 30:
-                packets.popleft()
-        return deque()
-    finally:
-        mic.close()
-
-
 class CommandSource(DesktopSource):
+    """Stream from the first tap. Keep the action boundary on the Live event loop."""
+    one_shot = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.packets = deque()
-        self.send_at = self.sent_at = self.last_audio = self.last_caption = None
+        self.capture_done = threading.Event()
+        self.reader = None
+        self.online = False
+        self.streaming = False
+        self.released = False
+        self.owner = None
+        self.early_owners = set()
+        self.early_responses = set()
+        self.early_calls = set()
+        self.sent_at = self.last_audio = self.last_caption = None
         self.busy_at = None
         self.output_chars = 0
         self.target = None
@@ -83,61 +54,204 @@ class CommandSource(DesktopSource):
     def prepare(self):
         if self.actions:
             self.target = focus(self.driver)
-        self.packets = capture(self.mic, self.stop, self.report, detector())
-        if self.stop.is_set():
-            return
         self.check_target()
-        self.log('command.captured', packets=len(self.packets))
-        self.report('status', 'Working')
         self.prepare_desktop()
         self.screen.get()  # preflight before billing
+        vad = detector()
+        if self.stop.is_set():
+            return
+        self.mic.open()
+        self.reader = threading.Thread(target=self.capture, args=(vad,), daemon=True)
+        self.reader.start()
+
+    def capture(self, vad):
+        # Negotiation can take seconds. Drain the small device queue even while
+        # connecting, keeping onset audio if the speaker starts immediately.
+        try:
+            try:
+                if self.stop.is_set():
+                    return
+                self.report('status', 'Listening')
+                self.read_speech(vad)
+            finally:
+                self.mic.close()
+        except Exception as exc:
+            self.log('session.error', exc=exc)
+            if not self.stop.is_set():
+                self.report('error', str(exc) if isinstance(exc, LiveError)
+                            else 'Audio interrupted. Command cancelled.')
+                self.stop.set()
+            return
+        if not self.stop.is_set():
+            self.log('command.captured', packets=self.mic.packets)
+            self.report('status', 'Working')
+            # Publish success only after a clean endpoint and hardware close.
+            self.capture_done.set()
+
+    def read_speech(self, vad):
+        pending = np.empty(0, dtype=np.float32)
+        heard = False
+        start = time.monotonic()
+        lead = deque(maxlen=30)
+        while not self.stop.is_set():
+            now = time.monotonic()
+            if now - self.mic.last > 3 or self.mic.dropped or self.mic.overflows:
+                raise LiveError('Audio interrupted. Command cancelled.')
+            if not heard and now - start >= 8:
+                raise LiveError('No speech detected. Try the shortcut again.')
+            if now - start >= 45 or self.mic.packets > 2250:
+                raise LiveError('Command too long. Cancelled. Use Start for ongoing Live.')
+            if not self.mic.frames:
+                self.stop.wait(.005)
+                continue
+            packet = self.mic.read()
+            samples = np.frombuffer(packet, '<i2').reshape(-1, 3).mean(axis=1, dtype=np.float32)
+            pending = np.concatenate((pending, samples / 32768))
+            while len(pending) >= 512:
+                vad.accept_waveform(pending[:512])
+                pending = pending[512:]
+                heard = heard or vad.is_speech_detected()
+            if heard or self.online:
+                if lead:
+                    self.packets.extend(lead)
+                    lead.clear()
+                self.packets.append(packet)
+            else:
+                lead.append(packet)
+            if not vad.empty():
+                if not heard or self.mic.dropped or self.mic.overflows:
+                    raise LiveError('Incomplete speech. Command cancelled.')
+                return
 
     def check_target(self):
         if not unlocked() or (self.actions and focus(self.driver) != self.target):
-            raise LiveError('The active window changed or the Mac locked. Command discarded.')
+            raise LiveError('The active window changed or the Mac locked. Command cancelled.')
 
     def session(self):
         options = super().session()
         options['instructions'] += (
-            ' Quick Command mode. Wait for one recorded spoken request. No greeting, '
-            'acknowledgment or invitation to continue. The microphone is already off. '
-            'Follow the normal delegation and safety rules. If unclear, explain briefly '
-            'without acting. Give a short spoken answer after the work is verified.')
+            ' Quick Command mode. Listen to one streamed spoken request. Wait for the '
+            'Quick Command complete signal before speaking or delegating. No greeting, '
+            'acknowledgment or invitation to continue. Consider the whole utterance, '
+            'including corrections. Follow the normal delegation and safety rules. '
+            'If unclear, explain briefly without acting. Give a short spoken answer '
+            'after the work is verified.')
         return options
 
     def connected(self):
-        # Allow video to start before sending the beginning of the request.
-        self.send_at = time.monotonic() + .35
+        self.online = True
 
     def pcm(self):
-        if self.stop.is_set() or self.send_at is None or time.monotonic() < self.send_at:
+        if not self.online or self.stop.is_set() or not self.packets:
             return SILENCE
-        if not self.packets:
-            return SILENCE
-        packet = self.packets.popleft()
-        if not self.packets:
-            self.sent_at = time.monotonic()
-        return packet
+        if not self.streaming:
+            self.streaming = True
+            self.log('command.streaming', packets=len(self.packets))
+        return self.packets.popleft()
+
+    def input_activity(self, now, **kwargs):
+        # One unclaimed utterance can span multiple transcript bursts. Keep the
+        # prefix, including negations. Normal interruption rules resume at release.
+        if not self.released and self.last_input is not None:
+            self.last_input = now
+            return
+        super().input_activity(now, **kwargs)
+
+    def hold_event(self, c, event):
+        """Reject provisional OpenAI plans. Only retain a Claude delegation ID."""
+        kind = event['type']
+        if kind == 'session.output_transcript.delta':
+            return not self.released
+        if kind == 'session.delegation.created':
+            meta = event.get('delegation') or {}
+            if not isinstance(meta, dict):
+                return True
+            owner = meta.get('id')
+            if self.released:
+                return owner in self.early_owners
+            if isinstance(owner, str) and owner:
+                self.early_owners.add(owner)
+                if c.claude and meta.get('target') == 'client':
+                    self.owner = owner
+            if isinstance(meta.get('response_id'), str):
+                self.early_responses.add(meta['response_id'])
+            return True
+        if kind != 'response.event' or c.claude:
+            return False
+        response = event['event']
+        rid = response.get('response_id') or (response.get('response') or {}).get('id')
+        owner = event.get('delegation_id')
+        item = response.get('item') or {}
+        identity = item.get('call_id')
+        if (self.released and owner not in self.early_owners and rid not in self.early_responses
+                and identity not in self.early_calls):
+            return False
+        if rid:
+            self.early_responses.add(rid)
+        if c.estimate:
+            c.estimate.observe(response)
+        if (response.get('type') == 'response.output_item.done' and item.get('type') == 'function_call'
+                and isinstance(identity, str) and identity and identity not in self.early_calls):
+            self.early_calls.add(identity)
+            c.send(output_event(identity, 'Cancelled before speech ended. No action ran. '
+                                'Discard this plan. Wait for the complete request.'))
+        return True
+
+    def backend(self, c, event):
+        # Also guard direct worker calls and the synchronous priority-tool path.
+        if self.released and not self.stop.is_set():
+            super().backend(c, event)
+
+    def release(self, c, now):
+        if not self.online or not self.capture_done.is_set() or self.packets:
+            return
+        if self.sent_at is None:
+            self.sent_at = now
+        # Let the end of the WebRTC stream and late caption fragments arrive.
+        if self.last_input is None or not c.transcripts['input'].strip():
+            if now - self.sent_at >= 6:
+                raise LiveError('No clear voice request received. Command cancelled.')
+            return
+        if now - self.sent_at < .2 or now - self.last_input < .45:
+            return
+        self.check_target()
+        if self.stop.is_set() or self.closed or c.closed or now >= c.deadline:
+            return
+        self.released = True
+        self.log('command.released')
+        delegated = bool(c.claude and self.owner)
+        event_id = 'gp_command_complete'
+        c.finish_notices.add(event_id)
+        c.send(dict(type='session.thinking.append', delegation_id=None, event_id=event_id,
+                    content='Quick Command complete. The microphone is off. Use the entire '
+                            'spoken request including corrections. Ignore provisional plans. ' +
+                            ('The delegated request is running. Wait for its result.' if delegated else
+                             'Delegate once if needed, or answer briefly.')))
+        if delegated and not self.stop.is_set():
+            # Start once, using the complete request assembled by ClaudeWorker.
+            c.seen_delegations[self.owner] = len(c.seen_delegations) + 1
+            c.claude.start(self.owner)
 
     def output(self, frame):
-        # WebRTC also delivers silent frames. Wait for actual audio to drain.
+        if not self.released:
+            return
         if np.max(np.abs(frame.to_ndarray().astype(np.int32)), initial=0) > 100:
             self.last_audio = time.monotonic()
         super().output(frame)
 
     async def tick(self, c):
-        # Never call Mic.check here. Live normally reconnects a stalled microphone.
+        # The capture thread owns the microphone. Never reconnect it.
         now = time.monotonic()
-        if self.send_at is not None and now < self.send_at:
-            self.check_target()
+        if not self.released:
+            self.release(c, now)
+            if not self.released:
+                return
         if not self.claude_model:
             self.watch_delegation(c, now)
         await self.speaker.sync()
         if c.chars['output'] != self.output_chars:
             self.output_chars = c.chars['output']
             self.last_caption = now
-        if self.sent_at is None:
-            return
         if (self.pending or self.action_lock.locked() or (c.estimate and c.estimate.pending)
                 or (c.claude and c.claude.task)
                 or (not c.claude and (self.gap_since is not None or
@@ -157,5 +271,9 @@ class CommandSource(DesktopSource):
         c.stop.set()
 
     def close(self):
+        if self.reader is not None:
+            self.stop.set()
+            self.reader.join()
+            self.reader = None
         self.packets.clear()
         super().close()

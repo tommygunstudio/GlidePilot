@@ -1396,7 +1396,9 @@ class StreamPanel:
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
-                if self.command and v=='Streaming':title='Working'
+                # The command reader reports Listening and Working at the actual
+                # microphone boundaries. Network status must not override them.
+                if self.command and v not in ('Listening','Working'):continue
                 if self.command and title=='Working':self.render_mic(True)
                 self.show_status(title)
             if k=='speaker_error' and self.source and self.source.speaker.request is None and self.spoken.get():

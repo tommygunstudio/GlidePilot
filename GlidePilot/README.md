@@ -1,14 +1,14 @@
-# GlidePilot Build 102 for macOS
+# GlidePilot Build 103 for macOS
 
 > [Download build 100 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/GlidePilot-100-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-100) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-100/SHA256SUMS.txt)
 
-## Quick Command in Mac build 102
+## Quick Command in Mac build 103
 
 **Tap Control–Option–Space and say one request when you see Listening.** Try “Show me where to export this.” After about a second of silence the microphone closes. GlidePilot handles the request and speaks the result using your OpenAI Live voice. Sharing ends automatically and the guides clear. Tap again or choose **Cancel** to stop early. Choose **Start** for an ongoing conversation.
 
-- A local detector finds speech and silence only. The clip stays in memory and is sent once through Live at normal speed. No local transcription, typing, Return or Mac voice. Silence, interrupted capture and overlong commands are discarded. Begin within 8 seconds and finish within 45 seconds including pauses. The paid exchange lasts up to two minutes or your shorter timer. **Spoken responses** and language follow your Live settings.
+- Paid sharing starts when you tap. Audio streams to Live while you speak. GlidePilot buffers the opening words in memory while connecting. It uses a local detector only to find speech and silence. Tools wait for the microphone to close, the audio queue to drain and the transcript to settle. Silence, interrupted capture and overlong commands cancel execution. Audio and screen data already shared can still incur charges. Begin within 8 seconds and finish within 45 seconds including pauses. The paid exchange lasts up to two minutes or your shorter timer. **Spoken responses** and language follow your Live settings.
 - Live sends your microphone, all displays and enabled context to OpenAI. With **OpenAI + Claude**, Claude handles delegated actions or guidance and receives screenshots, recent speech and enabled context. Both providers bill separately. OpenAI supplies the Live voice in either mode.
 - Leave **Control my Mac** off for explanations, drawings and walkthroughs without desktop input. The shortcut never enables control. First-use confirmation is separate for view-only and control, and for each provider mode. The old audio-only preference does not enable screen sharing.
 - Choose **Quick Command settings** from the paper plane for another shortcut, Off, optional Open at login or **Ask before Quick Command again** for the current combination. The shortcut leaves local navigation, tests, MCP and scheduled tasks alone.
@@ -505,7 +505,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 102 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 103 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
 

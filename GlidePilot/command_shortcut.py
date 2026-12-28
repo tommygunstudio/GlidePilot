@@ -129,7 +129,7 @@ def confirm_live(name, control, claude):
     alert = A.NSAlert.alloc().init()
     alert.setMessageText_('Enable paid Quick Command?')
     alert.setInformativeText_(
-        'Speak once. The microphone closes after a pause. OpenAI receives this request, all displays and enabled context. ' +
+        'Paid sharing starts on tap. OpenAI receives live audio, all displays and enabled context. After a pause, the microphone closes before tools can run. ' +
         ('Claude receives delegated requests, recent speech, screenshots and enabled context. '
          if claude else '') +
         ('Control my Mac is on. GlidePilot can operate your apps.' if control else

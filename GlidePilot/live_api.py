@@ -264,6 +264,8 @@ class Call:
                 self.report('closed',True)
                 return
             if self.stop.is_set(): return
+            if (self.ready and getattr(self.source,'one_shot',False) is True
+                    and self.source.hold_event(self,e)):return
             if self.claude and self.claude.notice(e):return
             if self.finish_notices and kind in ('session.thinking.appended','error'):
                 err=e.get('error') or {}
