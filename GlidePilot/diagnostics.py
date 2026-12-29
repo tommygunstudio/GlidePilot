@@ -119,9 +119,11 @@ EVENTS.update({'demo.enabled','demo.restored','demo.error'})
 TAGS.update({'proactive_goals','chime','speech'})
 EVENTS.update({'reminder.shown','reminder.played','reminder.failed','reminder.snoozed','reminder.dismissed'})
 TAGS.update({'project_note','project_lookup','recall_history','goal_check','reaffirm','followup','clarify','continuity'})
-EVENTS.update({'goal.locked','research.start','research.result','research.usage'})
+EVENTS.update({'goal.repeat','goal.locked','research.start','research.result','research.usage'})
 TAGS.update({'public_lookup','sourced','partial','unverified','unavailable','uncertain','openai','anthropic'})
 EVENTS.update({'research.speech','research.checked','research.speech_failed'})
+TAGS.update({'download_stalled','download_ambiguous','download_opened','transfer_focus'})
+EVENTS.update({'download.observed','goal.selection','speech.aside','speech.addressed'})
 EVENTS.add('annotation.shown')
 COUNTERS.update({'mark_width','mark_height','marks','replaced'})
 TAGS.update({'show_circle','show_arrow','show_label','show_drawing','clear_annotations',
@@ -172,6 +174,7 @@ class Journal:
         self.id=secrets.token_hex(6)
         self.path=self.folder/(time.strftime('gp-%Y%m%d-%H%M%S-')+self.id+'.jsonl')
         self.failed=False
+        self.blocked_calls=set()
         self.counts=dict(errors=0,tool_calls=0,delivered=0,blocked=0,replans=0,reviews=0)
         try:
             self.folder.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -279,7 +282,13 @@ class Journal:
                 if event=='review.request': self.counts['reviews']+=1
                 if event=='action.result':
                     if row.get('result') in ('delivered','verified'): self.counts['delivered']+=1
-                    if row.get('result')=='blocked': self.counts['blocked']+=1
+                # Some preflight refusals return before an action.result.
+                # Match both events by call sequence, including in private logs.
+                if event in ('action.result','tool.returned') and row.get('result')=='blocked':
+                    seq=values.get('seq')
+                    if seq is None or seq not in self.blocked_calls:
+                        self.counts['blocked']+=1
+                        if seq is not None:self.blocked_calls.add(seq)
                 if event=='log.end': row.update(self.counts)
                 data=(json.dumps(row,separators=(',',':'),ensure_ascii=False)+'\n').encode('utf-8','backslashreplace')
                 if WINDOWS and not owned(self.path.lstat()):raise OSError

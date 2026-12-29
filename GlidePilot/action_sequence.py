@@ -190,6 +190,11 @@ def run(controls, args, cancel, deadline, valid):
     view = s.view
     groups = args['groups']
     total = args['count']
+    # Claude often includes focus_window as the first step of a scroll.
+    # Keep that exact window as the anchor for subsequent refreshed frames.
+    first_scroll = int(groups[0][0]['kind']=='focus_window')
+    scrolling = all(a['kind'] in ('scroll',*LOOK) for a,_ in groups[first_scroll:])
+    scroll_focus = view.keyboard if scrolling and view else None
     done = 0
     anchor = None
     position = None
@@ -197,8 +202,12 @@ def run(controls, args, cancel, deadline, valid):
     def active():
         return s.generation == gen and valid()
     def partial(reason):
-        return (f'Stopped. {done}/{total} steps completed. Step {done+1}: {reason} '
-                'Partial effects possible. Inspect the result before continuing.')
+        prefix = f'Stopped. {done}/{total} steps completed. Step {done+1}: {reason} '
+        if done and all(a['kind'] in ('scroll','point','focus_window',*LOOK) for a,_ in groups):
+            return prefix+'No edits or submissions. Inspect the refreshed view and continue from there.'
+        if done == 0 and isinstance(reason, visual.NotDispatched):
+            return visual.NotDispatched(prefix+'No input sent. Check the refreshed view and continue.')
+        return prefix+'Partial effects possible. Inspect the result before continuing.'
     if not s.visual or not s.driver.input_allowed() or getattr(s.driver,'target_only',False):
         return 'No action authorized.'
     # Reject missing coordinate evidence before a leading focus can change anything.
@@ -210,6 +219,18 @@ def run(controls, args, cancel, deadline, valid):
         if not active():
             return 'Cancelled.'
         kind = step['kind']
+        if scrolling and kind=='scroll' and ix>first_scroll:
+            # Wheel events move the very pixels used for targeting. Refresh
+            # only a read-only batch and keep the original window binding.
+            original = target(s,view,step)
+            if cancel.wait(.10) or not active():
+                return 'Cancelled.'
+            fresh = visual.snapshot(s,step,gen,view)
+            if not original or target(s,fresh,step)!=original or fresh.keyboard!=scroll_focus:
+                return partial('The scroll window changed.')
+            if step==groups[ix-1][0] and visual.same_view(view,fresh):
+                return partial('No further scroll progress.')
+            view = s.view = fresh
         start = time.monotonic()
         if kind in LOOK:
             # The normal post-action capture provides this observation.
@@ -218,30 +239,32 @@ def run(controls, args, cancel, deadline, valid):
             position = None
         if kind == 'focus_window':
             anchor = anchor_for(controls,step['app'])
+            if scrolling:
+                scroll_focus = anchor
             if not anchor:
-                return partial('No unique target window.')
+                return partial(visual.NotDispatched('No unique target window.'))
         elif kind in visual.POINTERS:
             clicked,position = target(s,view,step) or (None,None)
             if anchor and clicked != anchor:
-                return partial('The next point is outside the selected window.')
+                return partial(visual.NotDispatched('The next point is outside the selected window.'))
             if ix+1 < len(groups) and groups[ix+1][0]['kind']=='keyboard':
                 if not clicked or kind not in CLICK:
-                    return partial('Cannot bind the following keys to this point.')
+                    return partial(visual.NotDispatched('Cannot bind the following keys to this point.'))
                 anchor = clicked
             else:
                 anchor = None
         elif kind == 'keyboard' and ix and not anchor:
-            return partial('No verified keyboard destination.')
+            return partial(visual.NotDispatched('No verified keyboard destination.'))
         if not active():
             return 'Cancelled.'
         guard = active
         if kind == 'keyboard' and position and any(k['kind']=='type' for k in step['steps']):
             if visual.focus(s.driver)!=anchor:
-                return partial('Window focus changed after click.')
+                return partial(visual.NotDispatched('Window focus changed after click.'))
             field = clicked_field(s,anchor[0],position,
                                   lambda:active() and visual.focus(s.driver)==anchor,cancel)
             if field is None:
-                return partial('Click did not focus a verified editable field at this point.')
+                return partial(visual.NotDispatched('Click did not focus a verified editable field at this point.'))
             def guard():
                 return active() and editable(s.driver,anchor[0]) == field
         try:

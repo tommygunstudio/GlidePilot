@@ -195,14 +195,20 @@ def open_app(driver,name,cancel,check):
     running=[a for a in driver.workspace.runningApplications()
              if a.activationPolicy()==0 and matches(str(a.localizedName() or ''),name)
              and int(a.processIdentifier())!=driver.own_pid]
-    if len(running)>1: return 'More than one running app matches. Please choose the window.'
+    if len(running)>1: return visual.NotDispatched('More than one running app matches. Please choose the window.')
     path=None if running else resolve_app(driver,name,check)
     # Reopen an app with no windows (activate alone may do nothing).
     if running and not any(win.get('kCGWindowOwnerPID')==int(running[0].processIdentifier())
                            and win.get('kCGWindowLayer')==0 for win in driver.windows()):
         path=resolve_app(driver,name,check)
         if path:running=[]
-    if not running and not path: return 'No unique application matched. Use mac_files find with category app, then open its reference.'
+    if not running and not path:
+        if norm(name) in ('outlook','microsoft outlook'):
+            return visual.NotDispatched(
+                'No unique application matched. For web mail use open_url (default browser) or the named browser’s address bar. '
+                'Work or school: https://outlook.office.com/ Personal: https://outlook.live.com/ '
+                'Use the user’s account choice. If unclear, ask which. Never enter credentials.')
+        return visual.NotDispatched('No unique application matched. Use mac_files find with category app, then open its reference.')
     if cancel.is_set() or not check(): return 'Cancelled.'
     if running:
         driver.activate(int(running[0].processIdentifier()))

@@ -462,7 +462,13 @@ class Chat:
                     return 'Verified exact draft already present. No rewrite. Not sent. Inspect before chat_send.'
                 s.log('chat.draft',state='distinct',generation=s.generation)
             existing,state=chat_editor.read_editor(ax,b.field)
-            if repair and existing!=b.draft:return blocked('prior_draft_changed')
+            research=getattr(s,'research',None)
+            sourced=bool(research and research.draft_context(s.input_turn))
+            if sourced and not research.check_draft(s.input_turn,args['text'],b):
+                return 'Stopped. Preserve the same editor and include the exact dates from both sources. No edit sent.'
+            revision=bool(sourced and b.verified and b.draft and not b.attempted
+                          and b.draft_turn!=s.input_turn and research.draft_pin)
+            if (repair or revision) and existing!=b.draft:return blocked('prior_draft_changed')
             if b.empty_only and existing!='':return blocked('replacement_changed')
             codex=chat_editor.codex(d,w.pid)
             # An exact previous draft at offset zero is still real content.
@@ -488,7 +494,7 @@ class Chat:
                 # Never select, delete, or set AXValue when AX exposes a possible suggestion.
                 key='AXSelectedText' if ax.AXUIElementIsAttributeSettable(b.field,'AXSelectedText',None)==(0,True) else None
             elif existing:
-                if direct or repair:
+                if direct or repair or revision:
                     s.log('chat.draft',state='model_edit',generation=s.generation)
                 else:
                     if not s.approve or len(existing)>4096:return blocked('existing_draft')
@@ -572,6 +578,7 @@ class Chat:
             b.verified=True
             if not insert_only:
                 b.previous=existing
+            if sourced:research.draft_pin=(b.pid,b.wid,b.thread,b.field)
             b.send_turn=None if repair else b.turn
             self.pending_turn=None
             if getattr(s,'goal',None):s.goal.repair=False

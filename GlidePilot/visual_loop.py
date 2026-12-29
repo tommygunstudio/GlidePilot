@@ -220,47 +220,51 @@ def snapshot(source, args, generation, previous=None, *, focus_window=False, sho
                 scope=source.did,layers=annotation_image.layers)
 
 
+class NotDispatched(str):
+    """Positive evidence that a preflight check rejected input before dispatch."""
+
+
 def mouse(source,a,valid,same_patch,ax_context,expected=None):
     """An ordinary global mouse action, including activation clicks and popup menus."""
     d=source.driver
     view=source.view
     if not view or view.generation!=source.generation:
-        return 'No recent display frame. Use observe first.'
+        return NotDispatched('No recent display frame. Use observe first.')
     if not isinstance(source.did,DesktopMap) or not d.input_allowed() or getattr(d,'target_only',False):
-        return 'No action authorized. Full control is required.'
+        return NotDispatched('No action authorized. Full control is required.')
     display,pos=pointer(source.did,d.displays(),a)
     if not display:
-        return 'Position is in a display gap. Look again.'
+        return NotDispatched('Position is in a display gap. Look again.')
     target=hit(view.rows,pos,display,d)
     if not target:
-        return 'Covered or missing target. Check for a panel or use a system surface.'
+        return NotDispatched('Covered or missing target. Check for a panel or use a system surface.')
     pid,wid,layer,box=target
     if expected is not None and (pid,wid)!=expected:
-        return 'Covered or different window at point. Check the new image.'
+        return NotDispatched('Covered or different window at point. Check the new image.')
     if layer==0 and d.separate_spaces and spans(source.did.layout,box):
-        return 'Covered by separate Spaces. Use move_window first.'
+        return NotDispatched('Covered by separate Spaces. Use move_window first.')
     if not d.input_allowed(pid):
-        if getattr(d,'platform',None)=='windows':return 'No action authorized.'
+        if getattr(d,'platform',None)=='windows':return NotDispatched('No action authorized.')
         source.log('access.check',reason='target_access',control=True)
-        return 'Target blocked. Full Mac control is granted but macOS did not authorize this specific target. Do not retry blindly.'
+        return NotDispatched('Target blocked. Full Mac control is granted but macOS did not authorize this specific target. Do not retry blindly.')
     chat_click=False
     direct=getattr(source,"model_chat",False) is True
     if a.kind in ('click','double_click','middle_click','right_click') and getattr(d,'platform',None)!='windows':
         from chat_route import chat_app, ROUTE
         chat_click=chat_app(d,pid)
-        if chat_click and not direct and source.controls.chat.locks(pid):return ROUTE
+        if chat_click and not direct and source.controls.chat.locks(pid):return NotDispatched(ROUTE)
     def unchanged():
         if not valid() or hit(stack(d),pos,display,d)!=target:return False
         role,sub,name=ax_context(d,pid,pos)
         if chat_click and not direct and name.strip().casefold().startswith(('send','submit')):return False
         return 'secure' not in sub.lower()
     if not unchanged():
-        return 'Covered, protected or changed target. Check the new image.'
+        return NotDispatched('Covered, protected or changed target. Check the new image.')
     # Use matching capture scales. Comparing the native detail overview with
     # a video-scaled snapshot can misclassify unchanged glyphs as movement.
     fresh=source.screen.get_detail(view.crop)[0] if view.detail is not None else source.screen.get()
     if not same_patch(view.pixels,fresh,a):
-        return 'The visible target changed. No input sent.'
+        return NotDispatched('The visible target changed. No input sent.')
     if getattr(d,'platform',None)=='windows':
         source.log('input.target',kind=a.kind,display_id=display[0],target='visual')
         source.log('input.sending',kind=a.kind)
@@ -280,7 +284,7 @@ def mouse(source,a,valid,same_patch,ax_context,expected=None):
     def post(event):
         if event is None: raise RuntimeError('Unable to create input event.')
         q.CGEventPost(q.kCGHIDEventTap,event)
-    if not unchanged():return 'Covered or changed target. Observe again.'
+    if not unchanged():return NotDispatched('Covered or changed target. Observe again.')
     if not valid(): return 'Cancelled.'
     source.log('input.target',kind=a.kind,display_id=display[0],target='visual')
     source.log('input.sending',kind=a.kind)
