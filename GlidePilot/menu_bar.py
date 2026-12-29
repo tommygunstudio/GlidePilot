@@ -477,6 +477,10 @@ class MenuBar:
             return
         if token is not session_token(p):
             return  # Never replay a menu action in a later session.
+        if key=='sources':
+            import public_lookup
+            public_lookup.details(p)
+            return
         if key.startswith('quick') and self.commands and not token:
             self.commands.dispatch(key)
             return
@@ -568,6 +572,8 @@ class MenuBar:
             menu.addItem_(A.NSMenuItem.separatorItem())
 
         add('GlidePilot  ·  '+s.title+'  ·  '+s.detail)
+        if getattr(p,'latest_finding',None):
+            add('Last research and sources…','sources')
         if editable and self.commands:
             import command_shortcut as keys
             ctrl = self.commands
@@ -700,7 +706,7 @@ class MenuBar:
                    p.backend.get(), p.minutes.get(), p.mic.current(), tuple(p.mic.values),
                    p.demo_on.get(), p.demo_corner.get(), p.detailed.get(), p.spend_alert.get(),
                    p.quick.get(), p.model_chat.get(), self.controls.position,
-                   p.clock['text'], p.cost['text'])
+                   p.clock['text'], p.cost['text'],getattr(p,'latest_finding',None))
             if key != self.menu_key and not self.target.tracking:
                 self.target.menu_session = token
                 self.item.setMenu_(self.menu(s, disclosure))

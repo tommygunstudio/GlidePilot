@@ -148,7 +148,7 @@ class Goal:
         if isinstance(text,str) and re.search(
                 r"\b(?:there['’]?s|there is|found|see|noticed|still|has|have|contains|left|made|fix|correct|missed) "
                 r"(?:(?:a|the|one|an|small|obvious|spelling|another|still) )*(?:typo|misspelling|spelling error)\b"
-                r"|\byou (?:misspelled|misspelt)\b|\b(?:typo|misspelling|spelling error) (?:is )?(?:remains|still|in the draft)\b",text,re.I):
+                r"|\byou (?:misspelled|misspelt|missed (?:one|another))\b|\b(?:typo|misspelling|spelling error) (?:is )?(?:remains|still|in the draft)\b",text,re.I):
             self.repair=True
 
     def heard(self, signal):
