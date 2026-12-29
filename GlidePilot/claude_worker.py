@@ -37,7 +37,7 @@ STOP_ONLY = re.compile(
     r'dont continue|do not continue|thats enough|no more)'
     r'(?: now| please| that| it| this| there| everything| all| the task| the action| working| for now| stop| right there| doing that)*$')
 
-# These additional forms belong to Claude's dedicated disconnect tool only.
+# These requests could refer to a call in another app.
 POLITE = r'(?:(?:ok|okay|please|now|can you|could you|would you|just|you can|you may|go ahead and) )*'
 ENDING = r'(?: now| please| thanks)*'
 TOOL_NAME = re.compile(r'[a-zA-Z_][\w-]{0,63}', re.ASCII)
@@ -518,6 +518,10 @@ class ClaudeWorker:
                     or c.stop.is_set()):
                 c.log('delegation.stale', generation=s.generation)
                 return
+            if end_sharing(self.request):
+                # Live owns the local disconnect even if no delegation arrives.
+                # Never spend an extra model call to approve or narrate it.
+                return
             if s.goal and cue(self.request) == 'stop':
                 # Pass the full request for interpretation. The leading word
                 # already stopped the old generation, not the new request.
@@ -544,8 +548,7 @@ class ClaudeWorker:
                         self.append(owner,'commentary',receipt)
                         c.report('status','Streaming')
                     return
-            if not end_sharing(self.request):
-                self.append(owner, 'thinking', 'Checking the current shared screen.')
+            self.append(owner, 'thinking', 'Checking the current shared screen.')
             if s.goal:
                 if s.goal.signal in ('stop','mute'):
                     self.objective = ''
@@ -561,8 +564,6 @@ class ClaudeWorker:
         except Exception as exc:
             if gen is not None and self.current(gen):
                 message = error_text(exc)
-                if end_sharing(self.request) and not isinstance(exc, Failure):
-                    message = 'Sharing is still active. Use End and mute. '+message
                 c.report('blocked', message)
                 c.report('status', 'Streaming')
                 self.append(owner, 'commentary', message)
@@ -604,31 +605,11 @@ class ClaudeWorker:
             partial(None)
             raise
         final(usage)
-        # No model result (including end_sharing) is actionable during
-        # speculation. Cancellation also invalidates the generation in
-        # conversation()/disconnect() if an SDK returns after cancellation.
+        # Ignore model results if the SDK returns after cancellation.
         remaining = deadline - time.monotonic()
         if remaining > 0:
             await asyncio.sleep(remaining)
         return reason, assistant['content']
-
-    async def disconnect(self, gen, owner):
-        # A caption can stop outstanding work, never close the session on its
-        # own. Require a client delegation and one complete, dedicated tool.
-        tool = dict(name='end_sharing', description='Disconnect Live and mute.',
-                    input_schema=dict(type='object', properties={}, additionalProperties=False))
-        async with client(self.key) as api:
-            reason, parts = await self.request_step(api, owner, 0, max_tokens=1024,
-                system='Use end_sharing only for an explicit request to end sharing or mute. Otherwise ask for clarification.',
-                messages=[dict(role='user', content=self.request)], tools=[tool])
-        if not self.current(gen) or self.source.cancel.is_set():
-            raise asyncio.CancelledError
-        calls = [p for p in parts if p['type']=='tool_use']
-        if (reason != 'tool_use' or len(calls) != 1 or calls[0].get('name') != 'end_sharing'
-                or calls[0].get('input') != {}):
-            raise Failure('Sharing is still active. Use End and mute to disconnect.')
-        self.call.log('session.stop', reason='cancelled_by_speech')
-        self.call.stop.set()
 
     async def observe(self, gen, *, review=False):
         if self.source.guidance:
@@ -651,8 +632,6 @@ class ClaudeWorker:
 
     async def conversation(self, gen, owner, timer=None):
         s, c = self.source, self.call
-        if end_sharing(self.request):
-            return await self.disconnect(gen, owner)
         initial = await self.opening_view(gen)
         if not s.view or not any(b['type']=='image' for b in initial):
             raise Failure('No fresh screen image. Claude did not act.')

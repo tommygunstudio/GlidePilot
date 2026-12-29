@@ -98,6 +98,7 @@ class StreamPanel:
         if host.WINDOWS:
             self.wave=Wave(self.home,height=87)
             self.wave.place(x=PAD,y=65)
+        self.shutdown_verified=None
         self.idle=label(self.home,'Muted',24,LIGHT,True,'center')
         self.idle.place(x=PAD,y=146 if host.WINDOWS else 103,width=INNER,height=32)
         self.stats=label(self.home,'',12,MUTED,align='center',wraplength=INNER)
@@ -901,6 +902,8 @@ class StreamPanel:
         if self.proactive:
             badge=self.proactive.badge
             self.idle.configure(text='Muted · '+badge if badge else 'Muted')
+        if self.shutdown_verified is False:
+            self.idle.configure(text='Check microphone')
         self.stats.configure(text=self.notice or hint,fg=WARN if self.problem else MUTED)
     def notice_text(self,value='',warning=False):
         self.notice,self.problem=value,warning
@@ -1098,6 +1101,7 @@ class StreamPanel:
             if not (host.WINDOWS or self.local or self.testing):
                 self.live_overlay=self.p.overlay
             self.clip_result=''
+            self.shutdown_verified=None
             self.summary=''
             for text in (self.heard,self.answer,self.action):text.configure(text='')
             self.warning=False
@@ -1154,10 +1158,15 @@ class StreamPanel:
                 if getattr(self,'estimate_partial',None) is not None:
                     text=('Muted · '+('Partial ' if self.estimate_partial else '')+
                           'estimate '+self.cost['text']+' · Tools and Decisions extra')
-            if len(text)>78: text=text[:75]+'…'
             clip_failed=bool(self.clip_result) and not self.clip_result.startswith('Verified')
             if self.clip_result and not self.warning:
                 text='Could not verify a saved clip.' if clip_failed else 'Clip saved in Movies/GlidePilot.'
+            if self.shutdown_verified is True:
+                text='Sharing ended · Mic closed · '+text.removeprefix('Muted · ')
+            elif self.shutdown_verified is False:
+                text='Shutdown unverified. Quit GlidePilot and check the mic indicator.'
+                self.warning=True
+            if len(text)>78: text=text[:75]+'…'
             self.notice_text(text or ('Test ended' if self.testing else 'Sharing ended'),self.warning or clip_failed)
 
     def show_logs(self):
@@ -1415,6 +1424,12 @@ class StreamPanel:
                 self.permission.effect(text=msg if v else 'Allow microphone')
                 self.notice_text(msg,not v)
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
+            if k=='ending':
+                self.answer_review(False)
+                self.clear_live_annotations()
+                self.state.configure(text='Ending session…')
+            if k=='shutdown':
+                self.shutdown_verified=v
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
                 # The command reader reports Listening and Working at the actual

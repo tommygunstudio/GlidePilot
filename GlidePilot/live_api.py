@@ -1,7 +1,7 @@
 """One full-duplex WebRTC call. The API key is only used for the SDP exchange."""
 import asyncio, json, math, time, urllib.request, urllib.error, re
 from diagnostics import Journal, recorder
-from intent import boundary, correction
+from intent import VoiceEnd, boundary, correction
 from intelligence import Router, STATUS
 from goal_context import PENDING, COMPLETE, cue
 from live_cost import Estimate, VIDEO_CENTS_PER_MINUTE
@@ -114,6 +114,7 @@ class Call:
         self.source,self.stop,self.report,self.limit=source,stop,report,limit
         self.log=recorder(report)
         self.chars={'input':0,'output':0}
+        self.voice_end=VoiceEnd() if getattr(source,'voice_end_enabled',False) is True else None
         self.last_who=None
         self.caption=''
         self.input_tail=''
@@ -258,6 +259,16 @@ class Call:
                 and self.source.finished_turn==self.source.input_turn):
             return self.source.input_turn
 
+    def check_voice_end(self,now):
+        if (not self.voice_end or self.voice_end.due is None
+                or now < self.voice_end.due or self.stop.is_set()):
+            return
+        # Same transport gate as End & mute, outside the desktop action lock.
+        self.stop.set()
+        self.source.cancel.set()
+        self.log('session.stop',reason='cancelled_by_speech')
+        self.report('ending',True)
+
     def message(self,raw):
         try:
             e=json.loads(raw)
@@ -266,7 +277,6 @@ class Call:
                 self.log('session.closed',reason='stop_requested' if self.stop.is_set() else 'remote_closed')
                 self.closed=True
                 self.stop.set()
-                self.report('closed',True)
                 return
             if self.stop.is_set(): return
             if (self.ready and getattr(self.source,'one_shot',False) is True
@@ -301,6 +311,8 @@ class Call:
                 if self.router:self.report('route','Auto · Terra')
             elif self.ready and kind in ('session.input_transcript.delta','session.output_transcript.delta'):
                 who=kind.split('.')[1].split('_')[0]
+                if who=='output' and self.voice_end and self.voice_end.due is not None:
+                    return  # A model cannot confirm or refuse local shutdown.
                 speaker_changed=self.last_who!=who
                 if speaker_changed:
                     self.log('transcript.start',kind=who,generation=getattr(self.source,'generation',0))
@@ -315,10 +327,14 @@ class Call:
                     if fresh or last is None or now-last>=1.25 or (goal and speaker_changed):
                         self.input_tail=''
                     delta=e['delta']
+                    if self.voice_end:
+                        self.voice_end.hear(delta,now,last,speaker_changed)
+                        if self.voice_end.due is not None:
+                            self.source.speaker.interrupt()
                     before=self.input_tail
                     self.input_tail=(before+delta)[-120:]
-                    # Only signals cross this boundary. A caption can inhibit
-                    # input, never issue a command, resume, or end a session.
+                    # This truncated tail can inhibit work. Only the separate
+                    # whole-utterance matcher can stop the local session.
                     halt=(any(boundary(t) in ('stop','mute') for t in (delta,self.input_tail))
                           or bool(re.search(r'\b(?:stop|cancel|pause|mute)\s*[.!]?$',self.input_tail,re.I)))
                     if goal:
@@ -463,7 +479,8 @@ class Call:
             while not self.stop.is_set():
                 frame=await track.recv()
                 self.count['received']+=1
-                self.source.output(frame)
+                if not self.stop.is_set() and not (self.voice_end and self.voice_end.due is not None):
+                    self.source.output(frame)
         except MediaStreamError:
             if not self.stop.is_set():
                 self.log('media.end',reason='audio_stopped')
@@ -527,6 +544,36 @@ class Call:
                 break
             await asyncio.sleep(.05)
 
+    async def shutdown(self,peer,ch,tracks):
+        # Stopping the loop or receiving session.closed alone says nothing
+        # about the microphone. Always tear down the local transport too.
+        try:
+            try:
+                for track in tracks:
+                    track.stop()
+                self.source.close()
+                if not self.closed and self.ready and ch.readyState=='open':
+                    self.send({'type':'session.close'})
+                    await self.wait_for_close(ch)
+            finally:
+                await peer.close()
+            if self.voice_end:
+                mic=self.source.mic
+                if (not self.source.closed or mic.stream is not None or mic.close_failed
+                        or peer.connectionState!='closed' or any(t.readyState!='ended' for t in tracks)):
+                    raise LiveError('Could not verify shutdown. Quit GlidePilot and check the mic indicator.')
+        except Exception as exc:
+            self.log('peer.end',closed=self.closed,ready=self.ready,state='failed',exc=exc)
+            if self.voice_end:
+                self.report('shutdown',False)
+                if not isinstance(exc,LiveError):
+                    raise LiveError('Could not verify shutdown. Quit GlidePilot and check the mic indicator.') from exc
+            raise
+        self.log('peer.end',closed=self.closed,ready=self.ready,state='failed' if self.error else 'closed')
+        if self.voice_end:
+            self.log('session.verified',closed=self.closed)
+            self.report('shutdown',True)
+
     async def run(self,key,offer=exchange):
         # No external STUN service. The API supplies the remote candidates.
         def unexpected(loop,context):
@@ -548,9 +595,10 @@ class Call:
             self.log('peer.state',state=peer.connectionState)
             if peer.connectionState in ('closed','failed','disconnected'):
                 self.fail('WebRTC disconnected. Check your network.')
+        tracks=(Track(self,'audio'),Track(self,'video'))
         try:
-            peer.addTrack(Track(self,'audio'))
-            video=peer.addTransceiver(Track(self,'video'),direction='sendonly')
+            peer.addTrack(tracks[0])
+            video=peer.addTransceiver(tracks[1],direction='sendonly')
             video.setCodecPreferences([x for x in RTCRtpSender.getCapabilities('video').codecs
                                        if x.mimeType.lower()=='video/h264'])
             await peer.setLocalDescription(await peer.createOffer())
@@ -567,6 +615,8 @@ class Call:
             last=last_log=0
             while not self.stop.is_set():
                 now=time.monotonic()
+                self.check_voice_end(now)
+                if self.stop.is_set():break
                 if now>=self.deadline:
                     self.log('session.stop',reason='limit')
                     break
@@ -589,14 +639,11 @@ class Call:
             tasks=list(self.work)
             self.log('session.ending',pending=len(tasks),pending_tools=len(getattr(self.source,'pending',{})),input_chars=self.chars['input'],output_chars=self.chars['output'],**self.count)
             for task in tasks: task.cancel()
-            if tasks: await asyncio.gather(*tasks,return_exceptions=True)
-            if self.active_since is not None and self.claude:self.report_clock(ended_at)
             try:
-                self.source.close()
-                if not self.closed and self.ready and ch.readyState=='open':
-                    self.send({'type':'session.close'})
-                    await self.wait_for_close(ch)
+                # Worker cancellation can wait on a provider. Release the
+                # hardware and peer independently of that acknowledgement.
+                await self.shutdown(peer,ch,tracks)
             finally:
-                await peer.close()
-                self.log('peer.end',closed=self.closed,ready=self.ready,state='failed' if self.error else 'closed')
+                if tasks: await asyncio.gather(*tasks,return_exceptions=True)
+                if self.active_since is not None and self.claude:self.report_clock(ended_at)
         if self.error: raise LiveError(self.error)

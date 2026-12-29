@@ -6,21 +6,21 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## Build 109 in this checkout
+## Build 110 in this checkout
 
-[Long thread reviews](GlidePilot/README.md#long-thread-reviews) can scroll a single foreground pane up to 96 times with **Control my Mac** enabled. GlidePilot checks each movement, saves progress and stops on a boundary, stalled view or spoken stop. A correction to its own unsent chat draft needs an exact readback before it can report success. Say “Undo that” to restore the previous text in the same supported editor. “Yeah, end and mute” is recognized as a disconnect request. These changes are local to the Mac source. The public download remains build 104.
+[Long thread reviews](GlidePilot/README.md#long-thread-reviews) can scroll a single foreground pane up to 96 times with **Control my Mac** enabled. GlidePilot checks each movement, saves progress and stops on a boundary, stalled view or spoken stop. A correction to its own unsent chat draft needs an exact readback before it can report success. Say “Undo that” to restore the previous text in the same supported editor. Say “End and mute” to disconnect in either Live mode. GlidePilot handles the transcribed command directly and checks that the microphone, media tracks and connection have closed before confirming. These changes are local to the Mac source. The public download remains build 104.
 
 For a quick mark, leave **Control my Mac** off, point to a control and say “Circle this” or “Draw arrow here.” GlidePilot checks the full width of rounded fields and asks the selected worker for help when the edges are unclear. GlidePilot looks for the target while OpenAI Live finishes your request. Simple matches can skip a separate model round trip. Detailed requests still use the selected provider.
 
 Quick Command catches up on speech buffered during connection. In view-only Claude mode, a question about your pointer can start with a close-up, saving a separate request for detail. The shortcut is available sooner after a completed reply.
 
-[Quick Command](GlidePilot/README.md#quick-command-in-mac-build-109) can use your pointer and visible selection. Ask “What does this do?” and then tap again after the reply to ask “Circle it.” The compact controls show microphone and playback activity. Recent requests and replies can accompany follow-ups in the same window for five minutes. Clear or disable this in **Quick Command settings**. The public download above is build 104.
+[Quick Command](GlidePilot/README.md#quick-command-in-mac-build-110) can use your pointer and visible selection. Ask “What does this do?” and then tap again after the reply to ask “Circle it.” The compact controls show microphone and playback activity. Recent requests and replies can accompany follow-ups in the same window for five minutes. Clear or disable this in **Quick Command settings**. The public download above is build 104.
 
 ## What’s new in build 104
 
 **One shortcut, one spoken request.** With **Control my Mac** off, tap **Control–Option–Space**, confirm sharing if prompted and wait for **Listening**. Say *“Show me where to export this document.”* Pause for about a second. GlidePilot closes the mic, points out the control and ends sharing after the reply. Tap the shortcut again or choose **Cancel** to stop early. For a longer conversation, choose **Start**.
 
-- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-109) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
+- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-110) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
 - **Hear the whole answer.** Turn on **Spoken responses** for your OpenAI Live voice in either OpenAI-only or mixed Claude mode. GlidePilot checks the audio output again when the mic closes, including when a Bluetooth headset switches modes. It waits for playback to finish before disconnecting.
 - **Choose your shortcut.** Open **Quick Command settings** from the menu bar paper plane to change or disable the shortcut, enable Open at login or ask for confirmation again.
 
@@ -102,7 +102,7 @@ The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/downlo
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 109`.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 110`.
 
 ```sh
 python3.12 -c 'import tkinter'

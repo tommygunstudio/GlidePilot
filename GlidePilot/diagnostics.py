@@ -21,7 +21,7 @@ devices.error devices.ready devices.selected display.gap display.ready driver.er
 input.sending input.sent local.mic_error log.end log.start logs.open_error media.end
 media.error media.stats mic.closed mic.open mic.retry mic.stalled mic.stats peer.end peer.start
 peer.state permission.mic preflight.blocked reply.started review.request review.result
-session.closed session.ending session.error session.ready session.stop session.timeout
+session.closed session.verified session.ending session.error session.ready session.stop session.timeout
 speech.delta speech.stop speech.summary target.matched target.rejected task.exception
 task.finish task.state thread.exception tool.cancelled tool.duplicate tool.exception
 tool.received tool.returned tool.unsupported transcript.start ui.exception'''.split())

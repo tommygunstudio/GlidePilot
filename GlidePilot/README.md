@@ -1,4 +1,4 @@
-# GlidePilot Build 109 for macOS
+# GlidePilot Build 110 for macOS
 
 > [Download build 104 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
@@ -20,13 +20,15 @@ For unsent chat drafts, GlidePilot rechecks the same thread and focused editor. 
 
 Say “Undo that” after a verified chat draft edit. GlidePilot keeps one exact prior value in session memory for its pinned editor. It checks the same thread, window, current text and focus, restores the original value once, and reads it back. It will not use a global Undo shortcut, undo a send, replace a manual change or restore a draft after losing the binding. Editors without a writable Accessibility value may not support this operation.
 
-“Yeah, end and mute” and “Thanks, end the session” are recognized disconnect requests. A stop command alone ends the task. Voice disconnect requires a confirmed disconnect tool call. Check the sharing indicator and use **End & mute** if it remains active.
+**Say “End and mute”, “Stop sharing” or simply “Mute” to end Live.** This works with either provider and with **Control my Mac** on or off. OpenAI Live still transcribes your speech. GlidePilot checks the whole English request after 1.25 seconds of quiet in the transcript, without waiting for a model to delegate or approve shutdown. “Stop” interrupts a task. “Stop recording” ends a clip. Use **Mute mic** for a temporary pause that keeps sharing active.
+
+GlidePilot silences the reply while checking an end request. The panel confirms **Sharing ended · Mic closed** only after the local microphone stream, media tracks and WebRTC connection have closed. The local log records the remote acknowledgement separately. If verification fails, quit GlidePilot and check the macOS microphone indicator. Recognition and network delays can affect a spoken request. **End & mute** remains the immediate local control.
 
 ### Checking a review
 
 Run `PYTHONPATH=.:tests python3.12 -m unittest test_thread_review test_follow_through` for offline simulations. The separate `tests/live_thread_acceptance.py` test requires macOS, a configured OpenAI API key in the process environment, and explicit `GP_PAID_REVIEW=yes`. It incurs API charges. It generates a spoken question and 33 synthetic messages, interrupts capture after movement 13 and checks the Live reply transcript against three facts. It uses a simulated display and wheel.
 
-## Quick Command in Mac build 109
+## Quick Command in Mac build 110
 
 Point at a control and ask “What does this do?” or highlight visible text and ask “Explain this.” Try “Circle it instead” on your next tap. GlidePilot uses the pointer at the shortcut, the visible selection and a fresh screen. Keep the intended window in front. The pointer is a reference only. View-only requests cannot enter text or click.
 
@@ -107,7 +109,7 @@ Reminders and folder reports need no AI. Shortcuts run with your privileges and 
 
 ## Menu bar and overlay
 
-Build 109 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+Build 110 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
 
 - **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
 - **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
@@ -130,7 +132,7 @@ When Live delegates a request to Claude, Anthropic receives the latest transcrip
 
 OpenAI and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) bill separately. The session shows estimates for both accounts and applies the optional $2 alert to the total. On interruption, GlidePilot immediately revokes action access and waits up to one second for final usage on an open stream. If unavailable, it counts the usage received so far and marks the estimate partial. The final charge can be higher than the partial estimate. Check both dashboards for actual charges.
 
-In mixed mode, once Live delegates a clear request, Claude can begin checking the shared screen after 180 ms of quiet in view-only mode or 360 ms with control enabled. This overlaps the first model call with the 1.05-second pause before releasing an answer or action. The timings are local thresholds. Speech recognition, delegation, capture and network time still affect the response. An unfinished phrase can wait up to 2.55 seconds. The rest of a sentence, such as “on the left”, can replace a tentative plan once before any action. Thanks are ignored. A separate command needs its own delegation. Both model calls can incur charges. A correction cancels superseded work. No transcript alone can start a task. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Voice commands depend on recognition and delegation. Use **End & mute** to disconnect immediately.
+In mixed mode, once Live delegates a clear request, Claude can begin checking the shared screen after 180 ms of quiet in view-only mode or 360 ms with control enabled. This overlaps the first model call with the 1.05-second pause before releasing an answer or action. The timings are local thresholds. Speech recognition, delegation, capture and network time still affect the response. An unfinished phrase can wait up to 2.55 seconds. The rest of a sentence, such as “on the left”, can replace a tentative plan once before any action. Thanks are ignored. A separate command needs its own delegation. Both model calls can incur charges. A correction cancels superseded work. No transcript alone can start a task. Try “Stop recording” to end a clip or “Stop sharing my screen” or “Okay, you can end and mute” to disconnect. For “Disconnect” or “End the call”, specify whether you mean GlidePilot or another app. A standalone “Stop” interrupts work. Desktop commands depend on recognition and delegation. A clear spoken disconnect is handled locally after transcription. Use **End & mute** to disconnect immediately.
 
 For a view-only check, leave **Control my Mac** off, enable **Spoken responses** and ask “Show me the Save button with an arrow.” Confirm the annotation points to the right window without a click or focus change. Ask to clear the drawing, repeat on the second display and choose **End & mute**. Ending sharing clears drawings.
 
@@ -461,7 +463,7 @@ The model interprets speech and the screens together. GlidePilot displays captio
 
 The model can observe both screens, focus or manage windows, open installed apps, navigate to HTTPS addresses, inspect a magnified region, point, click, double-click, right-click, scroll, type and use keyboard shortcuts. Verified coordinates, window identity, coverage, secure field protection and macOS permissions still apply. If a target moves or is covered, the driver returns the failure to the model. It does not guess a replacement.
 
-The model decides when a task ends or when to request a disconnect. Speech recognition, network delay or a model error can delay a spoken stop. Use **End & mute** for an immediate local stop. It cancels pending actions. Inputs already delivered cannot be recalled. Check the result before repeating an action. View-only mode exposes only passive guidance.
+The model decides when a task ends. GlidePilot handles explicit English disconnect requests directly from Live speech transcripts. Use **End & mute** for an immediate local stop. It cancels pending actions. Inputs already delivered cannot be recalled. Check the result before repeating an action. View-only mode exposes only passive guidance.
 
 ### Local verification
 
@@ -510,7 +512,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 109` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 110` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -542,7 +544,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 109 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 110 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
 

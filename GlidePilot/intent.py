@@ -55,24 +55,52 @@ def complaint(value):
         r"(?:fix|correct) (?:that|it|the typo)|why didnt you)\b", t))
 
 
+MIC = r'mute(?: (?:the |my |your )?(?:mic|microphone|yourself))?'
 DISCONNECT = re.compile(
     r'(?:(?:yes|yeah|yep|alright|right|great|thanks|thank you|im done|thats all|ok|okay|please|now|'
-    r'can you|could you|would you|just|you can|you may|go ahead and) )*'
-    r'(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
-    r'(?:stop|end|finish) (?:the |this )?(?:live )?session|stop listening|'
-    r'mute(?: (?:the |my |your )?(?:mic|microphone|yourself))?|end and mute)'
+    r'glidepilot|glide pilot|can you|could you|would you|just|you can|you may|go ahead and) )*'
+    r'(?:(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
+    r'(?:stop|end|finish) (?:the |this )?(?:live )?session)(?: and '+MIC+r')?|'
+    r'stop listening|(?:end and )?'+MIC+r')'
     r'(?: now| please| thanks| thank you)*')
 
 
 def end_sharing(value):
-    return bool(DISCONNECT.fullmatch(plain(value)))
+    return bool(DISCONNECT.fullmatch(plain(value.replace('&',' and '))))
+
+
+class VoiceEnd:
+    """One local privacy control. Never interpret a suffix of a longer request."""
+    QUIET = 1.25
+
+    def __init__(self):
+        self.words = ''
+        self.due = None
+
+    def hear(self, delta, now, last, speaker_changed):
+        # A delegation or a model interjection must not strip "don't" or
+        # "type" from an unfinished sentence. Keep a bounded, whole burst.
+        gap = now-last if last is not None else float('inf')
+        if gap >= 2.55:
+            self.words = ''
+        elif self.words is not None and self.due is None and (gap >= self.QUIET or speaker_changed):
+            if not re.search(r'\b(?:dont|not|never|type|write|say|repeat|called|to|how do i|end|stop|and)$',
+                             plain(self.words)):
+                self.words = ''
+        self.due = None
+        if self.words is None or len(self.words)+len(delta)>512:
+            self.words = None
+            return
+        self.words += delta
+        if end_sharing(self.words):
+            self.due = now+self.QUIET
 
 
 def boundary(value):
     t=plain(value)
     if not t:return ''
     if re.fullmatch(r'(?:please )?(?:delete|send|change|move|do) (?:nothing|none of (?:it|them))(?: please)?',t):return 'stop'
-    if end_sharing(t):
+    if end_sharing(value):
         return 'mute'
     if re.match(r'^(?:(?:ok|okay|please|now|hey|actually|just|can you|could you|would you) )*(?:stop|pause|cancel|hold on|hold up|hang on|wait|never mind|nevermind|forget it|leave it|dont continue|do not continue|thats enough|no more)\b',t):
         return 'stop'

@@ -80,6 +80,8 @@ def state(p):
     mode = 'Control' if p.actions.get() else 'View only'
     if getattr(p,'goals_only',False) is True:mode='Voice goals'
     if not p.stop:
+        if getattr(p,'shutdown_verified',None) is False:
+            return State('Check mic', 'End unverified', 'Start')
         if p.typing_cancel:
             return State('Typing test', 'Mic off', 'Cancel')
         if p.page not in (p.home, p.settings):
