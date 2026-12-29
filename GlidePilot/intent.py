@@ -96,9 +96,17 @@ class VoiceEnd:
             self.due = now+self.QUIET
 
 
+SETTING_REPLY = re.compile(
+    r'(?:(?:no|ok|okay|please|actually|just|can you|could you) )*'
+    r'(?:leave|keep) (?:it|that) (?:off|on|disabled|enabled|unchecked|private|unsent)'
+    r'(?: for now| please| thanks| thank you)*$')
+
+
 def boundary(value):
     t=plain(value)
     if not t:return ''
+    # “Leave it” alone cancels. “Leave it off” resolves a setting choice.
+    if SETTING_REPLY.fullmatch(t):return 'choice'
     if re.fullmatch(r'(?:please )?(?:delete|send|change|move|do) (?:nothing|none of (?:it|them))(?: please)?',t):return 'stop'
     if end_sharing(value):
         return 'mute'

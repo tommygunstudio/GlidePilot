@@ -74,6 +74,29 @@ class Continuity(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await t.f.run_plan(click()))['status'],'blocked')
         self.assertFalse(t.f.v.posts)
 
+    def test_setting_answer_is_distinct_from_a_stop(self):
+        for words in ('Leave it off.', 'No, leave it off for now.', 'Keep it private.', 'Leave it unsent.'):
+            self.assertEqual(goal_context.cue(words),'followup')
+            self.assertFalse(claude_worker.interrupt_only(words))
+        for words in ('Leave it', 'Leave it for now', 'Stop now', 'Leave it off, stop'):
+            self.assertTrue(claude_worker.interrupt_only(words))
+
+    async def test_stale_setting_reply_only_observes(self):
+        t=test_goal_context.Ownership()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        self.addCleanup(t.s.close)
+        t.speech('Set up the project')
+        t.delegate()
+        await t.f.run_plan(step('observe','Screen'))
+        t.event('session.output_transcript.delta',delta='Publish the project or leave it off?')
+        t.speech('Leave it',' off.')
+        t.delegate()
+        t.f.v.image.paste('red',(0,0,500,500))
+        await t.f.run_plan(step('observe','Screen'))
+        self.assertEqual((await t.f.run_plan(click()))['status'],'blocked')
+        self.assertFalse(t.f.v.posts)
+
     def test_setup_status(self):
         self.assertRegex('T3 Connect still shows enabling, so completion isn’t confirmed yet.',goal_context.PENDING)
         self.assertRegex('T3 Connect is enabled, and the environment is published.',goal_context.COMPLETE)
@@ -365,3 +388,77 @@ class ResearchDraft(unittest.IsolatedAsyncioTestCase):
             self.live_reply('Verified the unsent draft.')
         self.t.ax.AXUIElementPerformAction.assert_not_called()
         self.assertEqual(request.await_count,2)
+
+
+class Setup(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp=test_claude.Client.asyncSetUp
+    start=test_claude.Client.start
+    hear=test_claude.Client.hear
+    utterance=test_claude.Client.utterance
+    live_reply=test_claude.Client.live_reply
+    sent=test_claude.Client.sent
+    async def test_setup(self):
+        from pathlib import Path
+        import tempfile
+        import subprocess
+        from PIL import ImageDraw
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        files=self.s.controls.files
+        files.home=Path(folder).resolve()
+        down=files.home/'Downloads'
+        down.mkdir()
+        name='Example'
+        final=down/(name+'-code.dmg')
+        part=down/(name+'-code.dmg.part')
+        v=self.f.v
+        state=[]
+        def show(msg):
+            state.append(msg)
+            v.image.paste('white',(0,0,*v.image.size))
+            ImageDraw.Draw(v.image).text((80,160),msg,font_size=36,fill='black')
+        show('Download '+name+' Code')
+        def post(q,event):
+            v.posts.append(event)
+            if len(v.posts)==3:show('Waiting for '+name+' Code')
+            if len(v.posts)==6:show(name+' Code ready. Connect off.')
+        self.f.d.q.CGEventPost.side_effect=post
+        begin=time.monotonic()
+        age=0
+        delay=12.25
+        fake=Mock(wraps=time)
+        def tick():
+            nonlocal age
+            age+=.025
+            if age>=delay+36.834:
+                if part.exists():part.rename(final)
+            elif age>=delay:
+                with part.open('ab') as f:f.write(b'x')
+            return begin+age
+        fake.monotonic.side_effect=tick
+        self.enterContext(patch('file_service.time',fake))
+        self.enterContext(patch('file_service.POLL_SECONDS',.001))
+        self.enterContext(patch('proactive_actions.unlocked',return_value=True))
+        def open_file(cmd,**kwargs):
+            assert cmd==['/usr/bin/open',str(final)],cmd
+            show(name+' Code. Publish to all devices or leave off?')
+            raise subprocess.TimeoutExpired(cmd,1)
+        opened=self.enterContext(patch('file_service.subprocess.run',side_effect=open_file))
+        def act(n,a):return tool('mac_control',dict(actions=[a]),n)
+        self.api.side_effect=[act('download',click()),tool('mac_files',args('wait_download','Downloads',name),'transfer'),
+                              tool('mac_files',args('open','F1'),'open'),act('check',step('observe','Screen')),
+                              answer('Publish to all devices or leave off?')]
+        self.utterance('Set up '+name+' Code.')
+        await self.start()
+        self.assertEqual(opened.call_count,1)
+        self.assertEqual(len(v.posts),3)
+        self.assertIn('Publish',self.sent()[-1]['content'])
+        self.assertGreater(self.c.claude.passive_seconds,34)
+        self.live_reply('Publish to all devices or leave off?')
+        self.utterance('Leave it',' off.')
+        self.api.side_effect=[act('off',click(320)),act('read',step('observe','Screen')),
+                              act('finish',step('finish_task',text=name+' Code ready. Connect off.'))]
+        await self.start('specific')
+        self.assertEqual(state[-1],name+' Code ready. Connect off.')
+        self.assertEqual(len(v.posts),6)
+        self.assertIn(state[-1],self.sent()[-1]['content'])
+        self.assertEqual(opened.call_count,1)

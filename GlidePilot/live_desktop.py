@@ -1702,6 +1702,16 @@ class DesktopSource:
                                      'The download window lost focus or access. Do not change apps. Wait for the user.')
                     self.report('progress','Return to the download window to continue')
                     return
+                if effect and self.goal.setting_reply:
+                    if (not self.goal.question or time.monotonic()-self.goal.question[2]>45 or
+                            self.goal.stamp(self.view)!=self.goal.setting_reply or
+                            kind not in ('click','activate_control')):
+                        self.return_tool(c,item['call_id'],seq,'blocked',
+                                         'The prior setting choice is no longer clear. Inspect it again. Do not assume permission.')
+                        return
+                    # A specific answer covers one decision. It cannot be replayed.
+                    self.goal.setting_reply=None
+                    self.goal.ambiguous=True
                 if effect and self.goal.selection and not self.goal.selection_step(args,self.view):
                     self.return_tool(c,item['call_id'],seq,'blocked',
                                      'Only a fresh selection of missing items in the same list is allowed. '

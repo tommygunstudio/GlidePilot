@@ -72,6 +72,8 @@ def cue(text):
                     r'(?: please| now| thanks)*', t):
         return 'undo'
     edge = boundary(t)
+    if edge == 'choice':
+        return 'followup'
     if complaint(t) and not re.search(r'\b(stop|cancel|wait|pause|mute|never mind|forget it)\b', t):
         return 'followup'
     if edge == 'mute':
@@ -155,7 +157,7 @@ class Goal:
             return
         words = plain(text)
         if re.search(r'\bor\b|\b(?:send|delete|publish|share|install|allow|pay|purchase|grant)\b', words):
-            self.question = ('decision', None, time.monotonic())
+            self.question = ('decision', self.stamp(view), time.monotonic())
         elif re.search(r'\b(?:should i|shall i|want me to|can i) select (?:all )?(?:three|3)(?: (?:of them|folders|projects|as projects))*$',words):
             self.question = ('select', self.stamp(view), time.monotonic())
 
@@ -164,6 +166,13 @@ class Goal:
         yes = words in ('yes','yes please','okay','ok','yeah','sure','go ahead','continue','proceed','do it')
         self.selection = None
         self.ambiguous = False
+        self.setting_reply = None
+        if boundary(words)=='choice' and self.question and self.question[0]=='decision':
+            _,stamp,when=self.question
+            if not stamp or time.monotonic()-when>45:
+                self.ambiguous=True
+            else:
+                self.setting_reply=stamp
         if yes and self.question:
             choice, stamp, when = self.question
             if choice == 'select' and stamp and time.monotonic()-when <= 45:
@@ -216,6 +225,7 @@ class Goal:
         self.turn = None
         self.checkpoint = ''
         self.verified = 0
+        self.setting_reply = None
         self.selection = None
         self.ambiguous = False
         self.question = None
