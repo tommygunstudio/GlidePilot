@@ -2,15 +2,28 @@
 
 **Learn a Mac app by voice, or ask GlidePilot to operate it for you.** GlidePilot is an experimental accessibility app for Apple Silicon Macs. It opens muted. You decide when to share and whether to give it control.
 
-**[Download GlidePilot Build 104 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
+**[Download GlidePilot Build 110 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/GlidePilot-110-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
 
-[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
+[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-110) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## What’s new in build 104
+## What’s new in build 110
+
+**Say “End and mute” to leave Live.** GlidePilot listens for a complete English request in the OpenAI Live transcript. It handles the disconnect on your Mac without waiting for a second model. It checks that the microphone, media tracks and connection have closed before confirming. This works in view-only and control sessions with OpenAI alone or OpenAI + Claude.
+
+| Try saying | What happens |
+| --- | --- |
+| “What does this do?” followed by “Circle it.” | Point at a control and use [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-110) twice. The next command can use the last three exchanges in the same window for up to five minutes. |
+| “Circle this” or “Draw an arrow here.” | In view-only mode, GlidePilot can locate the target while your speech finishes. It checks the edges of the control and verifies the mark appeared. Unclear targets can take longer. |
+| “Review this thread to the bottom.” | With **Control my Mac** on, a [read-only scroll run](GlidePilot/README.md#long-thread-reviews) can move up to 96 times. GlidePilot checks for progress, stops at an edge or a stall and saves checkpoints for recovery. Limits for clicks, typing and sending are unchanged. |
+| “Fix the typo” or “Undo that.” | In a supported chat editor, GlidePilot reads back its corrected draft or restores the exact previous text after checking the thread and draft. Neither command sends the draft. |
+
+[Full release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-110) · [Voice and setup guides](https://glidepilot.tommygunstudio.com/#guides)
+
+## Try Quick Command
 
 **One shortcut, one spoken request.** With **Control my Mac** off, tap **Control–Option–Space**, confirm sharing if prompted and wait for **Listening**. Say *“Show me where to export this document.”* Pause for about a second. GlidePilot closes the mic, points out the control and ends sharing after the reply. Tap the shortcut again or choose **Cancel** to stop early. For a longer conversation, choose **Start**.
 
-- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-104) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
+- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-110) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
 - **Hear the whole answer.** Turn on **Spoken responses** for your OpenAI Live voice in either OpenAI-only or mixed Claude mode. GlidePilot checks the audio output again when the mic closes, including when a Bluetooth headset switches modes. It waits for playback to finish before disconnecting.
 - **Choose your shortcut.** Open **Quick Command settings** from the menu bar paper plane to change or disable the shortcut, enable Open at login or ask for confirmation again.
 
@@ -71,28 +84,28 @@ Settings has separate masked key fields and paid connection tests. You can switc
 - **Live sessions cost money.** You need an OpenAI API key with access to `gpt-live-1.2`. A ChatGPT subscription alone does not enable Live. Both API tests and drawing requests can incur charges.
 - **Sharing sends every active display and microphone audio to OpenAI.** Close sensitive content first. Custom instructions and enabled memory can also be shared. In mixed mode, Anthropic receives delegated requests, recent speech transcripts, screenshots and tool results, which can include files or memory excerpts.
 - **Mac control acts without per-step confirmation.** Nearby voices, misleading content and model mistakes can cause unintended actions, including typing in Terminal, sending messages or moving files to Trash. Try a disposable document first. Avoid sensitive tasks.
-- **Plan how you will stop.** The app opens muted. Choose **End & mute** or press **Escape** with the GlidePilot panel focused. A spoken stop depends on network and model response. Ending a session cannot undo actions already taken. Ongoing Live sessions stop after five minutes by default. Quick Command ends after one request and has a two-minute limit or your shorter timer. While muted, select **No time limit** in Settings to keep sharing until you stop or the service disconnects. This choice is saved. API charges continue while sharing. Spoken replies default to off.
+- **Plan how you will stop.** The app opens muted. Choose **End & mute** or press **Escape** with the GlidePilot panel focused. Spoken requests depend on network access and accurate transcription. “Stop” interrupts the task and leaves sharing active. The **Mute mic** button pauses microphone input while sharing and billing continue. Ending a session cannot undo actions already taken. Ongoing Live sessions stop after five minutes by default. Quick Command ends after one request and has a two-minute limit or your shorter timer. While muted, select **No time limit** in Settings to keep sharing until you stop or the service disconnects. This choice is saved. API charges continue while sharing. Spoken replies default to off.
 
 ## Download the Mac app
 
-Build 104 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt)
+Build 110 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-110) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/SHA256SUMS.txt)
 
-1. Download **[GlidePilot-104-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip)**.
+1. Download **[GlidePilot-110-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/GlidePilot-110-Apple-Silicon.zip)**.
 2. Finish active work, disconnect MCP clients and quit any previous version. Unzip the archive and move the entire **GlidePilot** folder to Applications. Keep both apps together. Open **GlidePilot.app**. Look for the paper plane in the menu bar. The app is signed locally and has no Apple notarization. If macOS blocks the launch, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only proceed if you trust the download.
 3. For Live sessions, enter your OpenAI API key in **Settings**. Add an Anthropic key only for mixed mode. Choose **Save to Keychain** for each key you want to keep. See the [Keychain guide](launcher/Keychain.md).
 4. Choose a microphone. Grant microphone and screen recording access for sharing. View-only sharing works without full control or Accessibility. Mac control needs additional permission. macOS may request fresh permissions or Keychain approval after updating. Start with a blank document and keep **End & mute** within reach.
 
-To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
+To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
 
 ```sh
 grep 'Apple-Silicon.zip$' SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
+The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/GlidePilot-110-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 104`.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 110`.
 
 ```sh
 python3.12 -c 'import tkinter'
@@ -101,7 +114,7 @@ GLIDEPILOT_PYTHON=python3.12 bash GlidePilot/Launch.command
 
 The launcher creates a project virtual environment, installs dependencies and generates two synthetic audio samples locally using the macOS Samantha voice. The optional offline speech models are separate. Live control works without those weights.
 
-1. Open **Settings** and enter your own API key for this session. The app also reads `OPENAI_API_KEY` if already set. Keep keys out of source files and bug reports.
+1. Open **Settings** and enter your own API key for this session. The app also reads `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` from its launch environment when present. Keep keys out of source files and bug reports.
 2. Select the microphone. Leave **Control my Mac** off to try viewing first. Starting a session requires microphone and screen recording permissions. macOS may identify the host as Terminal or Python. Check the named process before granting access.
 3. When ready, choose **Start sharing**. Try asking *“What windows are open?”* Then **End & mute**.
 4. To try actions, enable **Control my Mac** and grant the requested macOS control permission. Open an empty TextEdit document. Try *“Type green apple in the blank note.”* Check the result, then end sharing.

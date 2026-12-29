@@ -62,13 +62,15 @@ class Client(unittest.IsolatedAsyncioTestCase):
     async def test_conversational_end_and_mute(self):
         await self.guidance()
         for i,phrase in enumerate(('Okay, you can end and mute', 'You can stop sharing my screen',
-                                   'Please go ahead and end sharing now', 'Okay you may end and mute please')):
+                                   'Please go ahead and end sharing now', 'Okay you may end and mute please',
+                                   'Yeah, end and mute', 'Thanks, end and mute', 'Alright, end the session',
+                                   "I'm done, end and mute")):
             self.s.stop.clear()
             self.utterance(*list(phrase))
             self.assertFalse(self.s.stop.is_set())
-            self.api.return_value=tool('end_sharing',{})
             await self.start(str(i))
-            self.assertEqual(self.offered(),['end_sharing'])
+            self.c.check_voice_end(time.monotonic()+2)
+            self.api.assert_not_called()
             self.assertTrue(self.s.stop.is_set())
         for s in ("I don't think you can end and mute", "If you can end and mute",
                   "You can stop recording", "You can mute the video", "Tell me how you can end and mute"):
@@ -195,6 +197,49 @@ class Client(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('sensitive',rows)
                 self.assertNotIn(KEY,rows)
                 self.assertNotIn('unlogged',rows)
+
+    def released_command(self):
+        from quick_voice import CommandSource
+        self.s.one_shot = self.s.released = True
+        self.s.early_owners = set()
+        self.s.hold_event = CommandSource.hold_event.__get__(self.s)
+
+    async def test_quick_view_only_starts_with_detail_and_overview(self):
+        await self.guidance()
+        self.released_command()
+        self.s.point = dict(xy=[250,500])
+        self.s.previous = []
+        self.utterance('What does this do?')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertEqual(self.api.await_count,1)
+        content = self.api.call_args.kwargs['messages'][0]['content']
+        self.assertEqual(sum(p['type']=='image' for p in content),2)
+        self.assertIn('Reference near (500,500)',str(content))
+        self.assertIsNotNone(self.s.view.crop)
+        self.assertEqual(self.offered(),['mac_guidance'])
+        self.assertFalse(self.f.v.posts)
+
+    async def test_quick_followup_after_pointer_moved(self):
+        await self.guidance()
+        self.released_command()
+        self.s.point = dict(xy=[750,500])
+        self.s.previous = [dict(reference=dict(xy=[250,500]))]
+        self.utterance('Explain the one we just discussed')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertLess(self.s.view.crop[0],250)
+        self.assertFalse(self.f.v.posts)
+
+    async def test_quick_control_still_opens_on_full_desktop(self):
+        self.released_command()
+        self.s.point = dict(xy=[250,500])
+        self.s.previous = []
+        self.utterance('What does this do?')
+        self.api.return_value = answer('Save.')
+        await self.start()
+        self.assertIsNone(self.s.view.crop)
+        self.assertFalse(self.f.v.posts)
 
     async def test_one_guidance_call_for_numbered_tour(self):
         await self.guidance()
@@ -410,27 +455,26 @@ class Client(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('Possible stop or pause',str(self.api.call_args.kwargs['messages']))
         self.assertEqual(self.api.await_count,4)
 
-    async def test_split_stop_sharing_requires_delegation_and_confirmation(self):
-        self.hear('Stop')
+    async def test_split_stop_sharing_survives_early_delegation(self):
+        self.utterance('Stop')
         self.assertIsNone(self.start('disconnect'))
         self.assertFalse(self.s.stop.is_set())
-        self.api.return_value=tool('end_sharing',{})
         self.hear(' sharing')
         await self.c.claude.task
+        self.c.check_voice_end(time.monotonic()+2)
         self.assertTrue(self.s.stop.is_set())
         self.assertFalse(self.f.v.posts)
-        self.assertEqual(self.api.call_args.kwargs['messages'],[dict(role='user',content='Stop sharing')])
+        self.api.assert_not_called()
 
     async def test_stop_sharing_in_guidance_has_no_desktop_tools(self):
         self.s.actions=False
         await self.c.negotiate(self.offer,'fake','sdp')
-        self.hear('Stop sharing')
-        self.api.assert_not_called()
+        self.utterance('Stop sharing')
         self.assertFalse(self.s.stop.is_set())
-        self.api.return_value=tool('end_sharing',{})
         await self.start()
+        self.c.check_voice_end(time.monotonic()+2)
         self.assertTrue(self.s.stop.is_set())
-        self.assertEqual([t['name'] for t in self.api.call_args.kwargs['tools']],['end_sharing'])
+        self.api.assert_not_called()
 
     async def test_stop_is_not_a_new_task(self):
         for i,phrase in enumerate(('Stop','Please pause','Cancel that','Wait','Never mind','Do nothing','No more')):
@@ -783,6 +827,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
         self.api.return_value=answer()
         await self.start()
         self.assertEqual(self.latest(),"Please don't mute")
+        self.c.check_voice_end(time.monotonic()+2)
         self.assertFalse(self.s.stop.is_set())
 
     async def test_early_delegation_waits_for_negated_verb(self):
@@ -823,14 +868,14 @@ class Client(unittest.IsolatedAsyncioTestCase):
 
     async def test_early_first_delegation_and_split_stop(self):
         await self.guidance()
-        self.api.return_value=tool('end_sharing',{})
         task=self.start('early')
-        self.hear('Stop')
+        self.utterance('Stop')
         self.assertFalse(self.s.stop.is_set())
         self.hear(' screen sharing')
         await asyncio.gather(task,return_exceptions=True)
+        self.c.check_voice_end(time.monotonic()+2)
         self.assertTrue(self.s.stop.is_set())
-        self.assertEqual(self.offered(),['end_sharing'])
+        self.api.assert_not_called()
 
     async def test_stop_while_settling(self):
         with patch.object(worker,'SETTLE',1):
@@ -959,14 +1004,10 @@ class Client(unittest.IsolatedAsyncioTestCase):
                 self.s.stop.clear()
                 self.utterance(phrase)
                 self.assertFalse(self.s.stop.is_set())
-                self.api.return_value=answer('OK')
-                await self.start(f'unconfirmed-{i}')
-                self.assertFalse(self.s.stop.is_set())
-                self.utterance(phrase)
-                self.api.return_value=tool('end_sharing',{})
-                await self.start(f'confirmed-{i}')
-                self.assertEqual(self.offered(),['end_sharing'])
-                self.assertEqual(self.api.call_args.kwargs['messages'],[dict(role='user',content=phrase)])
+                self.live_reply("I can't end sharing from here.")
+                self.c.check_voice_end(time.monotonic()+2)
+                self.api.assert_not_called()
+                self.assertNotIn("can't",self.c.transcripts['output'])
                 self.assertTrue(self.s.stop.is_set())
                 self.assertFalse(self.f.v.posts)
 

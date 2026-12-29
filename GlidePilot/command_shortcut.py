@@ -10,6 +10,7 @@ import host
 CHOICES = {'⌃⌥Space': (49, 0x1800), '⌘⇧G': (5, 0x300), '⌃⌥G': (5, 0x1800), 'Off': None}
 DEFAULT = next(iter(CHOICES))
 FILE = host.DATA/'command-shortcut.txt'
+NO_FOLLOWUPS = host.DATA/'no-command-followups.txt'
 CARBON = '/System/Library/Frameworks/Carbon.framework/Carbon'
 U, P = C.c_uint32, C.c_void_p
 SIGNATURE = int.from_bytes(b'GPQK', 'big')
@@ -134,6 +135,8 @@ def confirm_live(name, control, claude):
          if claude else '') +
         ('Control my Mac is on. GlidePilot can operate your apps.' if control else
          'View only. GlidePilot can explain and draw without operating your Mac.') +
+        'On follow-ups, enabled providers can receive up to three recent requests and replies in this window for five minutes. '
+        'Change this under Quick Command settings.'
         '\n\nSharing ends after the reply. This saves one-tap commands for this mode and provider. Press the shortcut again '
         'to cancel. Change this in Quick Command settings.')
     alert.addButtonWithTitle_('Enable and listen')
@@ -171,7 +174,12 @@ class LiveShortcut:
             self.toggle()
         elif key == 'quickLogin':
             self.login = login(True)
+        elif key in ('quickForget', 'quickFollow'):
+            self.bar.p.recent.clear()
+            if key == 'quickFollow':
+                local_flags.save(NO_FOLLOWUPS, not local_flags.enabled(NO_FOLLOWUPS))
         elif key == 'quickReset':
+            self.bar.p.recent.clear()
             local_flags.save(live_choice(*self.scope()), False)
         elif key.startswith('quickKey:'):
             self.shortcut.choose(key.split(':', 1)[1])

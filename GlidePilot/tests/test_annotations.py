@@ -778,3 +778,44 @@ class TutorBounds(unittest.TestCase):
                          (pos,(200,30)))
         self.assertEqual(guide_bounds.fit(scope,display,view,dict(app='Screen'),pos,None),
                          (pos,(32,32)))
+
+
+class SearchFields(unittest.TestCase):
+    def test_rounded_search_off_center_with_rim_text_and_cursor(self):
+        from PIL import ImageDraw
+        import guide_bounds
+        for scale in (.46,.6,1,2):
+            for bg,fill in ((40,96),(250,229)):
+                image=Image.new('L',(860,300),bg)
+                draw=ImageDraw.Draw(image)
+                draw.rounded_rectangle((80,100,504,156),28,fill=fill,outline=137,width=2)
+                draw.text((130,118),'Search',fill=140)
+                draw.line((299,99,299,159),fill=0,width=5)
+                image=image.resize((round(430*scale),round(150*scale)))
+                for dx in (12,46,110,195):
+                    with self.subTest(scale=scale,bg=bg,dx=dx):
+                        result=guide_bounds.field_edges(image,(-800,-250,430,150),
+                            (0,0,*image.size),(-760+dx,-190))
+                        self.assertIsNotNone(result)
+                        for actual,expected in zip((*result[0],*result[1]),(-654,-186,212,28)):
+                            self.assertAlmostEqual(actual,expected,delta=5)
+
+    def test_light_search_icon_is_not_the_left_cap(self):
+        from PIL import ImageDraw
+        import guide_bounds
+        image=Image.new('L',(860,300),252)
+        draw=ImageDraw.Draw(image)
+        draw.rounded_rectangle((100,100,524,156),28,fill=234,outline=208,width=2)
+        draw.ellipse((120,119,137,136),outline=140,width=2)
+        draw.line((135,133,144,142),fill=140,width=3)
+        draw.line((496,110,496,145),fill=0,width=4)
+        image=image.resize((210,73),Image.Resampling.BILINEAR)
+        center,size=guide_bounds.field_edges(image,(0,0,430,150),(0,0,*image.size),(248,64))
+        self.assertAlmostEqual(center[0],156,delta=4)
+        self.assertAlmostEqual(size[0],212,delta=5)
+
+    def test_separators_and_open_ends_are_not_a_field(self):
+        import guide_bounds
+        image=Image.new('L',(430,150),40)
+        image.paste(95,(0,50,430,78))
+        self.assertIsNone(guide_bounds.field_edges(image,(0,0,430,150),(0,0,430,150),(225,64)))

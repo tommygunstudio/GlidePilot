@@ -28,7 +28,7 @@ LIVE_TEXT_LIMIT=1400 if host.WINDOWS else 4096
 PROPS={
     'kind':{'type':'string','enum':[k for k in KINDS if k not in ('zoom_window','raise_window')]},
     'app':{'type':'string','description':'Screen for pointer coordinates on the whole desktop. Detail only for coordinates relative to the latest magnified image. Frontmost for keys, typing, observe, magnify and task status. For window operations use @ref from observe. For open_app or reveal_app use an app name. Dock, Desktop or Menu Bar are also available.'},
-    'text':{'type':'string','description':'Verbatim text for type. One chord like cmd+n for key. Absolute HTTPS URL for open_url. Brief visible evidence for finish_task or obstacle for task_blocked (140 characters). For inspect_controls use a label filter or empty, activate_control an exact label, search_field a query. For navigate use 1-4 comma-separated steps without spaces after commas from: '+', '.join(navigation.COMMANDS)+'. For scroll_run use slow, normal or fast. Empty otherwise.'},
+    'text':{'type':'string','description':'Verbatim text for type. One chord like cmd+n for key. Absolute HTTPS URL for open_url. Brief visible evidence for finish_task or obstacle for task_blocked (140 characters). For inspect_controls use a label filter or empty, activate_control an exact label, search_field a query. For navigate use 1-4 comma-separated steps without spaces after commas from: '+', '.join(navigation.COMMANDS)+'. For scroll_run use slow, normal or fast, or review for a long read-only thread. Empty otherwise.'},
     'x':{'type':'integer','description':'Horizontal position across the selected image (Screen or Detail), left 0 to right 1000. Also used for magnify and move_window. Zero when unused.'},
     'y':{'type':'integer','description':'Vertical position from selected image top 0 to bottom 1000. Also used for magnify and move_window. Zero when unused.'},
     'delta':{'type':'integer','description':'Scroll or scroll_run lines per step from -6 down to +6 up. Otherwise 0.'},
@@ -48,7 +48,7 @@ if not host.WINDOWS:
         'Use recording_status or stop_recording alone with Frontmost. All recording calls take empty text and zero numbers. '
         ' Chat uses @window, zeros. Pair chat_check + chat_draft, optionally prefixed by focus_window on that ref. Without focus, chat_check may specify Screen x,y inside the visibly focused composer. '
         'chat_check takes exact visible thread title or empty to refresh a pinned thread. '
-        'chat_draft takes a new message, chat_send takes empty text. session_log uses Frontmost and empty text, alone or followed by observe.'
+        'chat_draft takes a new message. For an explicit undo of the last unsent draft edit use chat_undo alone after observing the same editor. chat_undo and chat_send take empty text. session_log uses Frontmost and empty text, alone or followed by observe.'
         ' recall_history alone uses Frontmost, zero numbers and up to 140 characters of topic keywords, '
         'optionally with last night, yesterday, today or YYYY-MM-DD. Only for requested conversation recall.'
         ' goal_check alone or followed by observe uses Frontmost, zero numbers and empty text to recall a session goal, or up to 140 characters '
@@ -59,7 +59,7 @@ if not host.WINDOWS:
     PROPS['text']['description'] += annotations.GUIDE
 STEP_SCHEMA={'type':'object','properties':PROPS,'required':list(PROPS),'additionalProperties':False}
 MAC_TOOL={'name':'mac_control','type':'function','strict':True,
-          'description':'Observe and operate the Mac. Use finish_task only after confirming the goal, task_blocked only for a real blocker, stop_task on a stop request, end_sharing to disconnect and mute. Use Frontmost for these. Send 1–8 ordered actions per call. Combine known steps, such as focus_window, click, key, type, key. Return one image at the end. Stop and finish actions must stand alone. navigate runs bounded navigation in the front window. scroll_run repeats up to 12 times at a visible front window point.',
+          'description':'Observe and operate the Mac. Use finish_task only after confirming the goal, task_blocked only for a real blocker, stop_task on a stop request, end_sharing to disconnect and mute. Use Frontmost for these. Send 1–8 ordered actions per call. Combine known steps, such as focus_window, click, key, type, key. Return one image at the end. Stop and finish actions must stand alone. navigate runs bounded navigation in the front window. scroll_run repeats at a visible front window point. Live Mac reading can scroll up to 96 times. Use review for visible thread excerpts.',
           'parameters':{'type':'object','properties':{'actions':{'type':'array','items':STEP_SCHEMA}},
                         'required':['actions'],'additionalProperties':False}}
 
@@ -115,7 +115,7 @@ def validate(a):
         elif not re.fullmatch(r'@[1-9][0-9]*',a['app']):raise ValueError
         if k=='chat_check' and len(a['text'])>256:raise ValueError
         if k=='chat_draft' and not a['text'].strip():raise ValueError
-        if k=='chat_send' and a['text']:raise ValueError
+        if k in ('chat_send','chat_undo') and a['text']:raise ValueError
         return parse_action(json.dumps(dict(kind='observe',reason=a['reason'],risk=a['risk'])))
     if k in ('visual_type','middle_click'):
         if a['app'] not in ('Screen','Detail') or a['delta'] or not (0<=a['x']<=1000 and 0<=a['y']<=1000):

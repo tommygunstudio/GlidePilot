@@ -21,7 +21,7 @@ devices.error devices.ready devices.selected display.gap display.ready driver.er
 input.sending input.sent local.mic_error log.end log.start logs.open_error media.end
 media.error media.stats mic.closed mic.open mic.retry mic.stalled mic.stats peer.end peer.start
 peer.state permission.mic preflight.blocked reply.started review.request review.result
-session.closed session.ending session.error session.ready session.stop session.timeout
+session.closed session.verified session.ending session.error session.ready session.stop session.timeout
 speech.delta speech.stop speech.summary target.matched target.rejected task.exception
 task.finish task.state thread.exception tool.cancelled tool.duplicate tool.exception
 tool.received tool.returned tool.unsupported transcript.start ui.exception'''.split())
@@ -55,7 +55,7 @@ COUNTERS.update({'detail','size_bytes'})
 TAGS.update({'unsupported','visual','magnify','task_blocked','stop_task','file_wait_download','download_pending','download_missing'})
 COUNTERS.add('audio_code')
 SOURCES.update({'command_shortcut','quick_voice'})
-EVENTS.update({'command.ready','command.streaming','command.captured','command.released','command.completed','model.selected','speaker.error','speaker.drained','speaker.timeout','speaker.open','speaker.closed','speaker.setting','log.detail'})
+EVENTS.update({'command.mark','command.lookup','command.ready','command.streaming','command.catchup','command.catchup_unavailable','command.captured','command.released','command.completed','model.selected','speaker.error','speaker.drained','speaker.timeout','speaker.open','speaker.closed','speaker.setting','log.detail'})
 EVENTS.update(log_details.FIELDS)
 COUNTERS.update({'detailed','enabled','first_ms'})
 TAGS.update({'progress','result','speaker_error','status','assistant','error'})
@@ -65,7 +65,7 @@ TAGS.update({'astra','terra','sol','luna','custom','haiku','sonnet','opus','anth
 SOURCES.update({'keyboard_sequence','navigation','local_navigation'})
 EVENTS.update({'keyboard.sequence','sequence.step','initial.view','controls.enable'})
 SOURCES.update({'action_sequence','chat_route'})
-TAGS.update({'chat_prepare','chat_check','chat_draft','chat_send','session_log','retry_limit','chat','delivery_unknown'})
+TAGS.update({'chat_prepare','chat_check','chat_draft','chat_send','chat_undo','session_log','retry_limit','chat','delivery_unknown'})
 TAGS.add('sequence')
 EVENTS.update({'decisions.received','decisions.route','decisions.fallback','decisions.enabled'})
 TAGS.update({'fields','buttons','refresh','local_logs','latest_reply','plan'})
@@ -92,6 +92,7 @@ TAGS.update({'send_button','return_key','existing_echo','no_button','model_edit'
 COUNTERS.update({'unique_button','existing_echo'})
 TAGS.update({'distinct','reverified','record_display'})
 COUNTERS.update({'unchanged','prefix_seen','caret_end','range_match'})
+EVENTS.update({'review.checkpoint','review.recheck','draft.recovery','goal.checkpoint'})
 TAGS.update({'mac_keyboard','keyboard','local','navigate','scroll_run'})
 EVENTS.update({'navigation.first_input','navigation.first_tool','navigation.gap','navigation.end',
                'audio.quiet','model.fallback','visual.reused'})

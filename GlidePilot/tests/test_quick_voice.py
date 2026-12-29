@@ -70,6 +70,65 @@ class OneCommand(IsolatedAsyncioTestCase):
         self.assertEqual([s.pcm()[0] for _ in range(counter-1)],list(range(2,counter+1)))
         self.assertEqual(s.pcm(), q.SILENCE)
 
+    def test_connection_backlog_is_shorter_and_pitch_is_preserved(self):
+        samples = (12000*np.sin(2*np.pi*400*np.arange(192*960)/48000)).astype('<i2')
+        s = self.source
+        frames = [frame.tobytes() for frame in samples.reshape(-1,960)]
+        s.packets.extend(frames)
+        s.connected()
+        shortened = list(s.packets)
+        self.assertLess(len(shortened),175)
+        self.assertGreater(len(shortened),145)
+        self.assertEqual(shortened[-30:],frames[-30:])
+        signal = np.frombuffer(b"".join(shortened[10:60]),'<i2')
+        self.assertAlmostEqual(np.argmax(abs(np.fft.rfft(signal))),400,delta=2)
+        s.connected()
+        self.assertEqual(list(s.packets),shortened)
+        self.assertFalse(s.released)
+
+    def test_view_only_short_backlog_preserves_pitch_and_live_tail(self):
+        s = self.source
+        s.did = DesktopMap(((1,True,(0,0,1000,800)),))
+        s.actions = False
+        samples = (12000*np.sin(2*np.pi*400*np.arange(90*960)/48000)).astype('<i2')
+        frames = [frame.tobytes() for frame in samples.reshape(-1,960)]
+        s.packets.extend(frames)
+        s.connected()
+        self.assertLess(len(s.packets),74)
+        self.assertGreater(len(s.packets),59)
+        self.assertEqual(list(s.packets)[-14:],frames[-14:])
+        wave = np.frombuffer(b''.join(list(s.packets)[8:48]),'<i2')
+        self.assertAlmostEqual(np.argmax(abs(np.fft.rfft(wave)))/.8,400,delta=3)
+        self.assertFalse(s.released)
+
+    def test_unavailable_tempo_filter_preserves_every_packet(self):
+        s = self.source
+        frames = [bytes([i])*1920 for i in range(160)]
+        s.packets.extend(frames)
+        with patch.object(q,'catch_up',side_effect=RuntimeError):
+            s.connected()
+        self.assertEqual(list(s.packets), frames)
+        self.assertFalse(s.released)
+
+    async def test_fast_close_only_after_completion_and_channel_flush(self):
+        s, c = self.source, self.call
+        ch = SimpleNamespace(bufferedAmount=0)
+        with patch('live_api.asyncio.sleep',new_callable=AsyncMock) as wait:
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,50)
+            wait.reset_mock()
+            s.completed = True
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,5)
+            wait.reset_mock()
+            ch.bufferedAmount=16
+            await c.wait_for_close(ch)
+            self.assertEqual(wait.await_count,50)
+            wait.reset_mock()
+            c.closed=True
+            await c.wait_for_close(ch)
+            wait.assert_not_awaited()
+
     def test_silence_aborts_without_execution(self):
         self.clock.monotonic.side_effect = [20,29]
         self.mic.last=29
@@ -337,3 +396,44 @@ class OneCommand(IsolatedAsyncioTestCase):
         await self.step(29)
         await self.step(30.5,True)
         self.assertTrue(s.speaker.finished)
+
+    def test_skip_only_terminal_silence_after_capture(self):
+        voice = b'xy'*960
+        self.mic.read.side_effect = [voice]*25+[q.SILENCE]*50
+        self.capture()
+        self.assertTrue(self.source.capture_done.is_set())
+        self.assertEqual(list(self.source.packets),[voice]*25)
+
+    def test_never_remove_quiet_pause_before_last_word(self):
+        voice = b'xy'*960
+        self.mic.read.side_effect = [voice]+[q.SILENCE]*48+[voice]*25
+        self.capture()
+        self.assertEqual(list(self.source.packets),[voice]+[q.SILENCE]*48+[voice]*2)
+
+    async def test_natural_reply_creates_only_a_short_turn(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.context_scope=((1,2),False)
+        s.record=Mock(secret='private')
+        self.call.transcripts.update(input='Show a circle',output='Here it is.')
+        self.call.chars['output']=11
+        s.note_result('observe','observed')
+        s.note_result('circle','verified')
+        await self.step(20)
+        self.assertIsNone(s.turn)
+        with patch('quick_context.window',return_value=(1,2)):
+            await self.step(25,True)
+        self.assertTrue(s.completed)
+        self.assertEqual(s.turn,dict(request='Show a circle',reply='Here it is.',actions=['circle']))
+
+    async def test_blocked_result_does_not_become_a_success(self):
+        s=self.source
+        s.released=True
+        s.sent_at=19
+        s.note_result('click','blocked')
+        self.call.chars['output']=22
+        await self.step(20)
+        await self.step(25,True)
+        self.assertFalse(s.completed)
+        self.assertIsNone(s.turn)

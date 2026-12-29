@@ -57,6 +57,11 @@ class StreamPanel:
         self.p=pilot
         self.log=diagnostics.current
         self.command=False
+        self.quick_done_until=0
+        self.recent=None
+        if not host.WINDOWS:
+            from quick_context import Recent
+            self.recent=Recent()
         self.stop=self.source=None
         self.live_overlay=None
         self.activity=None
@@ -93,6 +98,7 @@ class StreamPanel:
         if host.WINDOWS:
             self.wave=Wave(self.home,height=87)
             self.wave.place(x=PAD,y=65)
+        self.shutdown_verified=None
         self.idle=label(self.home,'Muted',24,LIGHT,True,'center')
         self.idle.place(x=PAD,y=146 if host.WINDOWS else 103,width=INNER,height=32)
         self.stats=label(self.home,'',12,MUTED,align='center',wraplength=INNER)
@@ -400,6 +406,7 @@ class StreamPanel:
 
     def apply_memory(self):
         if self.stop:return
+        if self.recent:self.recent.clear()
         try:
             local_flags.save(task_memory.SWITCH,self.remember.get())
         except OSError:
@@ -431,6 +438,7 @@ class StreamPanel:
         if not messagebox.askyesno('Clear task memory?', 'Permanently remove all saved task summaries from this Mac? Detailed logs are separate.',parent=self.win,default='no'):return
         try:
             task_memory.History.clear()
+            if self.recent:self.recent.clear()
         except OSError:
             self.memory_status.configure(text='Unable to clear task memory.',fg=WARN)
             return
@@ -894,6 +902,8 @@ class StreamPanel:
         if self.proactive:
             badge=self.proactive.badge
             self.idle.configure(text='Muted · '+badge if badge else 'Muted')
+        if self.shutdown_verified is False:
+            self.idle.configure(text='Check microphone')
         self.stats.configure(text=self.notice or hint,fg=WARN if self.problem else MUTED)
     def notice_text(self,value='',warning=False):
         self.notice,self.problem=value,warning
@@ -1017,6 +1027,7 @@ class StreamPanel:
         if self.goal_running():return
         if self.typing_cancel:self.switch(self.home)
         if self.stop is None:
+            if self.recent:self.recent.clear()
             self.actions.set(not self.actions.get())
             self.show_time_limit()
             self.notice_text()
@@ -1090,6 +1101,7 @@ class StreamPanel:
             if not (host.WINDOWS or self.local or self.testing):
                 self.live_overlay=self.p.overlay
             self.clip_result=''
+            self.shutdown_verified=None
             self.summary=''
             for text in (self.heard,self.answer,self.action):text.configure(text='')
             self.warning=False
@@ -1146,10 +1158,15 @@ class StreamPanel:
                 if getattr(self,'estimate_partial',None) is not None:
                     text=('Muted · '+('Partial ' if self.estimate_partial else '')+
                           'estimate '+self.cost['text']+' · Tools and Decisions extra')
-            if len(text)>78: text=text[:75]+'…'
             clip_failed=bool(self.clip_result) and not self.clip_result.startswith('Verified')
             if self.clip_result and not self.warning:
                 text='Could not verify a saved clip.' if clip_failed else 'Clip saved in Movies/GlidePilot.'
+            if self.shutdown_verified is True:
+                text='Sharing ended · Mic closed · '+text.removeprefix('Muted · ')
+            elif self.shutdown_verified is False:
+                text='Shutdown unverified. Quit GlidePilot and check the mic indicator.'
+                self.warning=True
+            if len(text)>78: text=text[:75]+'…'
             self.notice_text(text or ('Test ended' if self.testing else 'Sharing ended'),self.warning or clip_failed)
 
     def show_logs(self):
@@ -1271,6 +1288,9 @@ class StreamPanel:
         if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
         self.command=command
+        self.quick_done_until=0
+        self.activity=None
+        if not command and self.recent:self.recent.clear()
         self.lock(True)
         self.show_status('Test card only' if test else 'Starting microphone' if goals_only else 'Starting displays and microphone')
         def report(k,v):
@@ -1303,6 +1323,13 @@ class StreamPanel:
                 if not host.WINDOWS:
                     self.source.use_quick=self.quick.get() and not local
                     self.source.spend_alert=self.spend_alert.get()
+                if command:
+                    from command_shortcut import NO_FOLLOWUPS
+                    recent=self.recent
+                    if local_flags.enabled(NO_FOLLOWUPS):
+                        recent.clear()
+                        recent=None
+                    self.source.bind(recent,(key,anthropic_key if claude else ''))
                 self.source.custom_instructions=preferences
                 self.source.memory=memory
                 if memory is not None and local_flags.enabled(project_memory.SWITCH):
@@ -1397,6 +1424,12 @@ class StreamPanel:
                 self.permission.effect(text=msg if v else 'Allow microphone')
                 self.notice_text(msg,not v)
                 self.key_note.configure(text=msg,fg=MUTED if v else WARN)
+            if k=='ending':
+                self.answer_review(False)
+                self.clear_live_annotations()
+                self.state.configure(text='Ending session…')
+            if k=='shutdown':
+                self.shutdown_verified=v
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
                 # The command reader reports Listening and Working at the actual
@@ -1459,6 +1492,13 @@ class StreamPanel:
                     self.speaker_failed=False
                     self.spoken.set(reply_audio.enabled())
                     self.render_spoken()
+                if self.command and self.recent:
+                    result=self.source
+                    if result and result.completed and not self.warning:
+                        self.quick_done_until=time.monotonic()+1.1
+                        self.recent.add(result.context_scope,result.turn)
+                    else:
+                        self.recent.clear()
                 self.stop=self.source=None
                 self.command=False
                 self.goals_only=False

@@ -92,12 +92,12 @@ class Navigation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status,'blocked')
         self.d.execute.assert_called_once()
 
-    async def test_guarded_scroll_bounded(self):
+    async def test_guarded_scroll_stops_on_static_canvas(self):
         await self.v.step('observe')
         with patch.dict(navigation.SPEEDS,normal=0):
             status=await self.v.step('scroll_run','Screen',x=250,y=500,text='normal',delta=-4)
-        self.assertEqual(status,'delivered')
-        self.assertEqual(self.d.q.CGEventCreateScrollWheelEvent.call_count,12)
+        self.assertEqual(status,'blocked')
+        self.assertEqual(self.d.q.CGEventCreateScrollWheelEvent.call_count,1)
         self.assertEqual(self.c.channel.send.call_count,4)
 
     async def test_wrong_window_and_secure_field(self):

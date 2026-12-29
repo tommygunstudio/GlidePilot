@@ -224,3 +224,14 @@ class Playback(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.render(100).any())
         self.speaker.close()
         self.sd.OutputStream.return_value.stop.assert_not_called()
+
+    async def test_quick_meter_follows_device_not_queued_audio(self):
+        self.speaker.refresh_output = Mock()
+        self.speaker.enable(True)
+        await self.speaker.sync()
+        self.speaker.feed(frame(-4000))
+        self.assertEqual(self.speaker.meter,(0,0))
+        self.render(400)
+        self.assertGreater(self.speaker.meter[1],0.1)
+        self.speaker.interrupt()
+        self.assertEqual(self.speaker.meter,(0,0))
