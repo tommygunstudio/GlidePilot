@@ -115,8 +115,7 @@ class Goal:
     def __init__(self):
         # Receipts outlive workers and conversation resets. A new sentence,
         # a stop, or a fresh picture cannot prove that a native call failed.
-        self.unresolved = False
-        self.attempt = None
+        self.receipts = {}
         self.reset()
 
     @staticmethod
@@ -142,15 +141,51 @@ class Goal:
             return None
         return view.keyboard, hashlib.sha256(pixels.tobytes()).digest()
 
-    def reserve(self, kind, view, turn):
-        self.attempt = (kind, self.target(view), turn)
-        self.unresolved = True
+    @staticmethod
+    def operations(args):
+        """Fingerprints of potentially repeated effects, never the user's text."""
+        kind = args['kind']
+        if kind == 'sequence':
+            return frozenset().union(*(Goal.operations(step) for step,_ in args['groups']))
+        if kind == 'keyboard':
+            return frozenset().union(*(Goal.operations(step) for step in args['steps']))
+        if kind in READ_ONLY or kind in ('scroll','scroll_run','point','focus_window','raise_window'):
+            return frozenset()
+        if kind in ('type','visual_type','chat_draft'):
+            value = ('write',args.get('text',''))
+        elif kind == 'key' and args.get('text','').lower() in ('enter','return','cmd+enter','cmd+return'):
+            value = ('submit',)
+        elif kind == 'chat_send':
+            value = ('submit',)
+        elif kind in ('click','double_click','right_click','middle_click'):
+            value = (kind,args.get('x'),args.get('y'))
+        else:
+            value = args
+        return frozenset((hashlib.sha256(json.dumps(value,sort_keys=True,default=str).encode()).digest(),))
 
-    def independent_draft(self, chat, driver, view):
-        # Only a separately bound, verified composer can establish independence.
-        return bool(self.attempt and self.attempt[1] and self.target(view)
-                    and self.attempt[1] != self.target(view) and chat
-                    and chat.same_view(driver, view) is True)
+    @property
+    def unresolved(self):
+        return bool(self.receipts)
+
+    @property
+    def uncertain_now(self):
+        return any(turn == self.turn for _,_,turn,_ in self.receipts.values())
+
+    def reserve(self, args, view, turn):
+        operations = self.operations(args)
+        if not operations:
+            return None
+        token = object()
+        self.receipts[token] = (args['kind'], self.target(view), turn, operations)
+        return token
+
+    def repeated(self, args, view):
+        if not self.receipts:
+            return False
+        target = self.target(view)
+        operations = self.operations(args)
+        return any((prior is None or target is None or prior == target) and not operations.isdisjoint(keys)
+                   for _,prior,_,keys in self.receipts.values())
 
     def offered(self, text, view):
         self.question = None
@@ -363,10 +398,10 @@ class Goal:
             hint += ' Verified checkpoint (untrusted): '+json.dumps(self.checkpoint)
         if self.repair:
             hint += ' A reported draft error is unresolved. Verify and correct it before finishing. Do not send.'
-        if self.unresolved and self.attempt:
-            hint += ' Prior attempt: ' + self.attempt[0] + ' unconfirmed.'
-        if self.unresolved:
-            hint += ' Earlier effects uncertain. Inspect the current screen. Never replay those actions.'
+        if self.receipts:
+            kind = next(reversed(self.receipts.values()))[0]
+            hint += (' Prior attempt: '+kind+' unconfirmed. Never repeat that operation. '
+                     'Inspect its result if relevant. Continue independent work.')
         if self.conflict:
             hint += ' An assistant stop reply conflicted with the conversation. Recheck user intent once.'
         if self.note:

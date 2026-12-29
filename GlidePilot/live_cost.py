@@ -128,7 +128,13 @@ class Estimate:
         try:
             if model in (OPUS, SONNET, HAIKU):
                 fee,info=claude_price(model,usage)
-                searches=count(usage['server_tool_use']['web_search_requests'])
+                # A text-only reply can omit server_tool_use. Still account
+                # for the model tokens, without inventing a paid search.
+                if 'server_tool_use' in usage:
+                    searches=count(usage['server_tool_use']['web_search_requests'])
+                else:
+                    searches=sum(row.get('type')=='web_search_tool_result' for row in body.get('content',[]))
+                    self.partial=True
                 self.claude_units=(self.claude_units or 0)+fee+searches*1_000_000
             else:
                 fee,info=price(model,usage)

@@ -763,8 +763,8 @@ class DesktopSource:
                 ' Delegate once as soon as the desktop request is clear. Do not wait for trailing politeness. '
                 'Stopping a task leaves sharing active. Never announce disconnection or muting while connected. '
                 'For a correction, delegate the updated request. Report only confirmed results. '
-                'Do not promise actions or retries. A blocked or finished request is terminal. '
-                'Do not redelegate without fresh user speech. If blocked, explain the blocker once.')
+                'Stay silent until the worker returns. Speak the verified outcome directly. No preamble, '
+                'promises or invented attempts. Explain a blocker once. Continue on a new user request.')
 
         if not host.WINDOWS and getattr(self.driver,'platform',None)!='windows':
             session['instructions']=(live_language.instructions(self.live_language)
@@ -1010,7 +1010,7 @@ class DesktopSource:
             self.gap_warned=False
             self.last_delta=None
         detail={'output':log_details.tool_text(event)} if self.detailed() and not private else {}
-        self.log('tool.returned',seq=seq,generation=self.generation,**detail)
+        self.log('tool.returned',seq=seq,generation=self.generation,result=outcome,**detail)
 
     async def settle(self,kind,outcome,current):
         # Keyboard delivery already waits in MacDesktop.execute. Native focus
@@ -1396,7 +1396,7 @@ class DesktopSource:
                             and hasattr(c,'pending_report')):
                         c.pending_report(part.get('text'))
                         if (self.goal.selection and not self.goal.selection_sent and not self.goal.reminded
-                                and not self.pending and not self.first_input and not self.goal.unresolved
+                                and not self.pending and not self.first_input and not self.goal.uncertain_now
                                 and self.goal.stamp(self.view)==self.goal.selection):
                             self.goal.reminded=True
                             c.send(dict(type='session.thinking.append',delegation_id=None,
@@ -1730,14 +1730,11 @@ class DesktopSource:
                                      'Only a fresh selection of missing items in the same list is allowed. '
                                      'Inspect the current state. Do not toggle selected items or submit.')
                     return
-                if self.goal.unresolved and effect and not (kind=='chat_draft' and self.view and
-                        self.goal.independent_draft(getattr(self.controls,'chat',None),self.driver,self.view)):
-                    # Keep accepting read-only verification and the terminal
-                    # report. Neither is permission to release the effect lock.
-                    self.log('goal.locked',generation=gen,reason='uncertain')
+                if effect and self.goal.repeated(args,self.view):
+                    self.log('goal.repeat',generation=gen,kind=kind,reason='uncertain')
                     self.return_tool(c,item['call_id'],seq,'blocked',
-                                     'Task incomplete. An earlier action has an uncertain outcome. '
-                                     'No more input. Report the last verified state with task_blocked now.')
+                                     'This operation has an uncertain outcome in this window. Inspect it '
+                                     'without repeating it. Other operations remain available.')
                     return
             if kind in ('goal_check','recall_history','project_lookup','project_note'):
                 # No input. Only an explicit observation requests a screen image.
@@ -1828,8 +1825,7 @@ class DesktopSource:
                     return
                 kind='task_blocked'
                 args=dict(args,text='The selection is unverified. No further input.')
-            if self.goal and kind=='finish_task' and ((self.goal.unresolved and not (draft_only and self.view
-                    and self.goal.independent_draft(chat,self.driver,self.view))) or
+            if self.goal and kind=='finish_task' and (self.goal.uncertain_now or
                     (not draft_only and self.goal.edit_claim(args['text']))):
                 kind='task_blocked'
                 draft_only=False
@@ -1911,7 +1907,7 @@ class DesktopSource:
                         # and reading have their own finer-grained receipt locks.
                         reserve=(self.goal and kind not in goal_context.READ_ONLY and not self.live_review
                                  and kind not in ('chat_check','chat_send','chat_prepare','chat_draft','stop_recording'))
-                        if reserve:self.goal.reserve(kind,self.view,self.input_turn)
+                        ticket=self.goal.reserve(args,self.view,self.input_turn) if reserve else None
                         try:
                             if self.live_review and kind=='scroll':
                                 import navigation
@@ -1919,9 +1915,8 @@ class DesktopSource:
                             else:
                                 result=await asyncio.to_thread(self.controls.run,args,cancel,c.deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
-                            if reserve and (isinstance(result,visual.NotDispatched) or (current() and not uncertain)):
-                                self.goal.unresolved=False
-                                self.goal.attempt=None
+                            if ticket and (isinstance(result,visual.NotDispatched) or (current() and not uncertain)):
+                                self.goal.receipts.pop(ticket,None)
                         finally:
                             self.live_review=False
                     if not host.WINDOWS and 'No action authorized.' in result and self.visual:

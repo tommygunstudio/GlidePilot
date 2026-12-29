@@ -190,6 +190,7 @@ def run(controls, args, cancel, deadline, valid):
     view = s.view
     groups = args['groups']
     total = args['count']
+    scrolling = all(a['kind'] in ('scroll',*LOOK) for a,_ in groups)
     done = 0
     anchor = None
     position = None
@@ -198,6 +199,8 @@ def run(controls, args, cancel, deadline, valid):
         return s.generation == gen and valid()
     def partial(reason):
         prefix = f'Stopped. {done}/{total} steps completed. Step {done+1}: {reason} '
+        if done and all(a['kind'] in ('scroll','point','focus_window',*LOOK) for a,_ in groups):
+            return prefix+'No edits or submissions. Inspect the refreshed view and continue from there.'
         if done == 0 and isinstance(reason, visual.NotDispatched):
             return visual.NotDispatched(prefix+'No input sent. Check the refreshed view and continue.')
         return prefix+'Partial effects possible. Inspect the result before continuing.'
@@ -212,6 +215,18 @@ def run(controls, args, cancel, deadline, valid):
         if not active():
             return 'Cancelled.'
         kind = step['kind']
+        if scrolling and kind=='scroll' and ix:
+            # Wheel events move the very pixels used for targeting. Refresh
+            # only a read-only batch and keep the original window binding.
+            original = target(s,view,step)
+            if cancel.wait(.10) or not active():
+                return 'Cancelled.'
+            fresh = visual.snapshot(s,step,gen,view)
+            if not original or target(s,fresh,step)!=original or fresh.keyboard!=view.keyboard:
+                return partial('The scroll window changed.')
+            if step==groups[ix-1][0] and visual.same_view(view,fresh):
+                return partial('No further scroll progress.')
+            view = s.view = fresh
         start = time.monotonic()
         if kind in LOOK:
             # The normal post-action capture provides this observation.

@@ -126,6 +126,7 @@ class Call:
         self.last_who=None
         self.caption=''
         self.input_tail=''
+        self.progress_tail=''
         self.delegation_id=None
         self.seen_delegations={}
         self.count={'video':0,'audio':0,'received':0}
@@ -412,6 +413,14 @@ class Call:
                     if self.router:self.router.heard(self.source.input_turn,delta,now,halt)
                     route=getattr(self.source,'quick',None)
                     if route is not None:route.heard(e.get('event_id'),self.source.input_turn,halt,delta)
+                if who=='output' and self.waiting_for_result():
+                    # Do not surface speculative narration or treat it as a
+                    # question answered by the next user. Preserve pending
+                    # evidence even when Live splits the status over packets.
+                    self.progress_tail=(self.progress_tail+e['delta'])[-320:]
+                    if self.steer_finish:self.pending_report(self.progress_tail)
+                    return
+                self.progress_tail=''
                 if self.claude and who=='output' and e['delta']:
                     self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)
@@ -521,6 +530,23 @@ class Call:
             self.log('api.event_error',exc=exc)
             self.fail('Unexpected Live session event.')
 
+    def waiting_for_result(self):
+        # Only suppress commentary during this user's active delegation.
+        # The final answer is delivered after commentary.append and teardown
+        # on this same event loop. Coaching and Quick Command keep their audio.
+        s = self.source
+        if getattr(s,'one_shot',False):return False
+        research = getattr(s,'research',None)
+        worker = self.claude
+        if worker and worker.task and worker.active is not None and worker.active==s.input_turn:
+            words = worker.request
+        elif (research and getattr(research,'busy_turn',None) is not None
+              and research.busy_turn==s.input_turn):
+            words = research.topic.words
+        else:
+            return False
+        return not re.search(r'walk me through|talk me through|explain as|narrate|keep me updated',words,re.I)
+
     async def drain(self,track):
         try:
             while not self.stop.is_set():
@@ -528,14 +554,7 @@ class Call:
                 self.count['received']+=1
                 if not self.stop.is_set() and not (self.voice_end and self.voice_end.due is not None):
                     if self.attention and self.attention.quiet:continue
-                    # Only discard progress during the exact public request.
-                    # Errors, the answer, coaching and new turns pass immediately.
-                    research = getattr(self.source,'research',None)
-                    if (research and getattr(research,'busy_turn',None) is not None
-                            and research.busy_turn == self.source.input_turn
-                            and not getattr(self.source,'one_shot',False)
-                            and not re.search(r'walk me through|talk me through|explain as',research.topic.words,re.I)):
-                        continue
+                    if self.waiting_for_result():continue
                     self.source.output(frame)
         except MediaStreamError:
             if not self.stop.is_set():
