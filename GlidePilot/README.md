@@ -2,8 +2,8 @@
 
 Build 115 is a local test build. The public download below is build 112.
 
-- Live refreshes the same window between scrolls. A stopped scroll no longer disables subsequent commands. The model can inspect the result and choose its next step. An uncertain operation is checked for a matching repeat in its target window.
-- “Check online” keeps the previous public question. A retry after an unverified lookup changes the search focus. A public question about T3 Code and Claude authentication uses product names and a generic description without credential values.
+- Live refreshes the same window between scrolls, including when it first brings that window forward. A stopped scroll no longer disables subsequent commands. The model can inspect the result and choose its next step. An uncertain operation is checked for a matching repeat in its target window.
+- “Check online” keeps the previous public question. A retry after an unverified lookup changes the search focus. A public question about T3 Code and Claude authentication uses product names and a generic description without credential values. Live can summarize several citations and discuss the term “API key”.
 - Live holds back speculative progress speech while Claude works. For a running explanation, say “Talk me through it.” The session log counts blocked tool replies even when a check stopped the action before dispatch.
 
 - Say “Okay, it’s open” and continue with “Check in the settings.” A rejected click that never reached the Mac no longer stops the next command. GlidePilot still checks the outcome of an interrupted write before repeating it.

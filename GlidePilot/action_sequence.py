@@ -190,7 +190,11 @@ def run(controls, args, cancel, deadline, valid):
     view = s.view
     groups = args['groups']
     total = args['count']
-    scrolling = all(a['kind'] in ('scroll',*LOOK) for a,_ in groups)
+    # Claude often includes focus_window as the first step of a scroll.
+    # Keep that exact window as the anchor for subsequent refreshed frames.
+    first_scroll = int(groups[0][0]['kind']=='focus_window')
+    scrolling = all(a['kind'] in ('scroll',*LOOK) for a,_ in groups[first_scroll:])
+    scroll_focus = view.keyboard if scrolling and view else None
     done = 0
     anchor = None
     position = None
@@ -215,14 +219,14 @@ def run(controls, args, cancel, deadline, valid):
         if not active():
             return 'Cancelled.'
         kind = step['kind']
-        if scrolling and kind=='scroll' and ix:
+        if scrolling and kind=='scroll' and ix>first_scroll:
             # Wheel events move the very pixels used for targeting. Refresh
             # only a read-only batch and keep the original window binding.
             original = target(s,view,step)
             if cancel.wait(.10) or not active():
                 return 'Cancelled.'
             fresh = visual.snapshot(s,step,gen,view)
-            if not original or target(s,fresh,step)!=original or fresh.keyboard!=view.keyboard:
+            if not original or target(s,fresh,step)!=original or fresh.keyboard!=scroll_focus:
                 return partial('The scroll window changed.')
             if step==groups[ix-1][0] and visual.same_view(view,fresh):
                 return partial('No further scroll progress.')
@@ -235,6 +239,8 @@ def run(controls, args, cancel, deadline, valid):
             position = None
         if kind == 'focus_window':
             anchor = anchor_for(controls,step['app'])
+            if scrolling:
+                scroll_focus = anchor
             if not anchor:
                 return partial(visual.NotDispatched('No unique target window.'))
         elif kind in visual.POINTERS:

@@ -62,6 +62,21 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out['status'],'delivered',out)
         self.assertEqual(self.t.d.q.CGEventCreateScrollWheelEvent.call_count,3)
 
+    async def test_focus_through_three_scrolls_in_one_request(self):
+        self.moving()
+        await self.request('Scroll down three times in the test window')
+        with patch.object(self.t.s.controls.windows,'perform',return_value='Verified focus window.'):
+            out=await self.t.f.run_plan(step('focus_window','One pure canvas'),wheel(),wheel(),wheel())
+        self.assertEqual(out['status'],'delivered',out)
+        self.assertEqual(self.t.d.q.CGEventCreateScrollWheelEvent.call_count,3)
+
+    async def test_focus_then_no_movement_is_a_stop(self):
+        await self.request('Scroll down three times in the test window')
+        with patch.object(self.t.s.controls.windows,'perform',return_value='Verified focus window.'):
+            out=await self.t.f.run_plan(step('focus_window','One pure canvas'),wheel(),wheel(),wheel())
+        self.assertIn('No further scroll progress',out['result'])
+        self.assertEqual(self.t.d.q.CGEventCreateScrollWheelEvent.call_count,1)
+
     async def test_no_progress_is_a_read_result_not_a_lock(self):
         await self.request('Scroll down')
         out=await self.t.f.run_plan(wheel(),wheel(),wheel())
@@ -219,3 +234,38 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.api.side_effect=model
         await self.start()
         self.assertIn('First look here.',self.c.transcripts['output'])
+
+
+class Evidence(unittest.TestCase):
+    def test_generic_api_key_discussion_is_a_sourced_answer(self):
+        question = public_lookup.provider_question('can you research why t3 code uses the claude api key instead of a subscription')
+        for claude in (True, False):
+            body = test_public_lookup.fixture(claude)
+            item = body['content'][1] if claude else body['output'][1]['content'][0]
+            item['text'] = 'A configured API key selects API billing instead of the subscription.'
+            result = public_lookup.parse(body,claude,question)
+            self.assertEqual(result.status,'sourced')
+            self.assertEqual(result.text,item['text'])
+
+    def test_keep_cited_evidence_whose_combined_length_exceeds_a_voice_sentence(self):
+        body = test_public_lookup.fixture()
+        body['content'].pop()
+        for i in range(3):
+            url = f'https://docs.example.org/provider/{i}'
+            body['content'][0]['content'].append(dict(type='web_search_result',url=url))
+            body['content'].append(dict(type='text',text=f'Provider {i} checks the environment for authentication before it looks for an existing interactive session. The billing options can vary by provider.',
+                citations=[dict(type='web_search_result_location',url=url)]))
+        result = public_lookup.parse(body,True,'How does T3 Code choose credentials?')
+        self.assertGreater(len(result.text),390)
+        self.assertEqual(len(result.sources),3)
+        self.assertEqual(result.status,'sourced')
+
+    def test_dont_voice_a_secret_or_solicit_it(self):
+        for text in ['API key: SAMPLE_TEST_VALUE','Paste your API key here.',
+                     'Send me the API key.', 'ANTHROPIC_API_KEY=sample_fixture',
+                     'The value is sk-'+'test'*8]:
+            body = test_public_lookup.fixture()
+            body['content'][1]['text']=text
+            result = public_lookup.parse(body,True,'How does T3 Code choose credentials?')
+            self.assertEqual(result.status,'unverified')
+            self.assertNotIn(text,result.text)
