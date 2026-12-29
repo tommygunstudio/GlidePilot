@@ -256,6 +256,10 @@ class ClaudeWorker:
         self.early = None
         self.notified_turn = None
         self.notices = {}
+        self.budget_turn = None
+        self.active_end = None
+        self.passive_seconds = 0.
+        self.decisions = 0
 
     def notice(self, event):
         kind = event['type']
@@ -583,7 +587,12 @@ class ClaudeWorker:
                     self.objective = ''
                 elif s.goal.signal not in ('followup','reaffirm','question','clarify','undo'):
                     self.objective = self.request[-800:]
-            async with asyncio.timeout(SECONDS) as timer:
+            if self.budget_turn != self.turn:
+                self.budget_turn = self.turn
+                self.active_end = min(c.deadline,asyncio.get_running_loop().time()+SECONDS)
+                self.passive_seconds = 0.
+                self.decisions = 0
+            async with asyncio.timeout_at(self.active_end) as timer:
                 result = await self.conversation(gen, owner, timer)
             if self.current(gen) and (not s.cancel.is_set() or s.finished_turn == self.turn):
                 self.append(owner, 'commentary', result)
@@ -659,6 +668,34 @@ class ClaudeWorker:
                 return await self.tool(gen, 'mac_guidance', dict(kind='magnify', text='', x=x, y=y))
         return await self.observe(gen)
 
+    async def observe_transfer(self, gen, use, timer, normal_end):
+        # Credit only time with an identified partial file. Missing downloads
+        # consume ordinary work time. This callback cannot run a model or input.
+        from file_service import WAIT_SECONDS
+        loop = asyncio.get_running_loop()
+        files = self.source.controls.files
+        available = max(0., WAIT_SECONDS-self.passive_seconds)
+        def extend(duration):
+            if (files.observer is progress and self.active == self.source.input_turn
+                    and gen==self.source.generation and not self.source.cancel.is_set()
+                    and not self.call.stop.is_set() and not timer.expired()):
+                timer.reschedule(min(self.call.deadline,normal_end+min(duration,available)))
+        def progress(duration):
+            loop.call_soon_threadsafe(extend,duration)
+        files.observer = progress
+        files.wait_credit = 0.
+        try:
+            output = await self.tool(gen,use['name'],use['input'])
+        finally:
+            if files.observer is progress:
+                files.observer = None
+        credit = min(available,files.wait_credit)
+        self.passive_seconds += credit
+        self.active_end = min(self.call.deadline,normal_end+credit)
+        timer.reschedule(self.active_end)
+        self.call.log('download.observed',generation=gen,duration_ms=int(credit*1000))
+        return output
+
     async def conversation(self, gen, owner, timer=None):
         s, c = self.source, self.call
         initial = await self.opening_view(gen)
@@ -667,8 +704,12 @@ class ClaudeWorker:
         context = dict(context=self.context, recent=list(self.history),
                        related_tasks=matching_tasks(s.memory, self.request) if s.goal and s.actions else [],
                        task=s.goal.context() if s.goal else '', latest_request=self.request)
+        if s.goal and s.research and s.research.draft_context(s.input_turn):
+            context['unsent_draft_facts_untrusted'] = s.research.draft_context(s.input_turn)
         if s.goal and self.objective and s.goal.signal in ('followup','reaffirm','question','clarify'):
             context['active_goal_untrusted'] = self.objective
+        if s.goal and s.goal.selection and s.goal.stamp(s.view)!=s.goal.selection:
+            raise Failure('The list has changed. I left the selection alone.')
         messages = [dict(role='user', content=[dict(type='text', text=json.dumps(
             context, ensure_ascii=False)), *initial])]
         seen = set()
@@ -687,13 +728,14 @@ class ClaudeWorker:
                 return text
             normal_end = timer.when() if timer else float('inf')
             extended = False
-            for step in range(max(STEPS, READ_STEPS)):
+            for step in range(self.decisions,max(STEPS, READ_STEPS)):
                 # Never grant extra steps to a mixed task. The time extension
                 # is also read-only, even when the model took <24 decisions.
                 if step>=STEPS and not extended:
                     break
                 if not self.current(gen) or s.cancel.is_set():
                     raise asyncio.CancelledError
+                self.decisions = step+1
                 reason, parts = await self.request_step(api, owner, step, max_tokens=8000,
                     messages=messages, system=self.system, tools=self.tools,
                     cache_control={'type': 'ephemeral'})
@@ -705,6 +747,15 @@ class ClaudeWorker:
                     c.pending_report(text)
                 calls = [p for p in parts if p['type']=='tool_use']
                 if reason == 'end_turn' and not calls:
+                    if s.goal and s.goal.selection:
+                        if not s.goal.selection_sent and not s.goal.reminded and not s.goal.unresolved and not s.first_input:
+                            s.goal.reminded = True
+                            messages.extend([assistant,dict(role='user',content=
+                                'Only an observation ran. Check the original three items. Use single clicks on '
+                                'missing items only. Verify all three, or give the specific blocker. No submission.')])
+                            continue
+                        if not s.goal.selection_seen:
+                            raise Failure('The selection could not be verified.')
                     if s.goal and s.goal.repair:
                         if corrected:
                             raise Failure('A draft error remains. No correction was verified.')
@@ -772,8 +823,16 @@ class ClaudeWorker:
                         raise Failure('Only reading was extended. No other action ran.')
                     timer.reschedule(normal_end)
                     extended = False
+                operation = use['input'].get('operation') if use['name']=='mac_files' else None
+                if timer and operation in ('open','move','copy','trash','rename','create_folder') and (
+                        min(c.deadline,normal_end)-asyncio.get_running_loop().time()<5):
+                    break  # Reserve a final read-only inspection. No last-second launch.
                 self.dispatched = True
-                output = await self.tool(gen, use['name'], use['input'])
+                if timer and operation=='wait_download':
+                    output = await self.observe_transfer(gen,use,timer,normal_end)
+                    normal_end = self.active_end
+                else:
+                    output = await self.tool(gen, use['name'], use['input'])
                 if s.goal and s.goal.unresolved and s.finished_turn!=s.input_turn:
                     # Use the fresh view returned with a partial sequence, or
                     # request just one if the post-action observation was lost.

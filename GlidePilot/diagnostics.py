@@ -122,6 +122,8 @@ TAGS.update({'project_note','project_lookup','recall_history','goal_check','reaf
 EVENTS.update({'goal.locked','research.start','research.result','research.usage'})
 TAGS.update({'public_lookup','sourced','partial','unverified','unavailable','uncertain','openai','anthropic'})
 EVENTS.update({'research.speech','research.checked','research.speech_failed'})
+TAGS.update({'download_stalled','download_ambiguous','download_opened','transfer_focus'})
+EVENTS.update({'download.observed','goal.selection','speech.aside','speech.addressed'})
 EVENTS.add('annotation.shown')
 COUNTERS.update({'mark_width','mark_height','marks','replaced'})
 TAGS.update({'show_circle','show_arrow','show_label','show_drawing','clear_annotations',

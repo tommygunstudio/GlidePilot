@@ -159,6 +159,7 @@ class Topic:
 
     def decide(self):
         raw = ' '.join(self.words.split())
+        raw = re.sub(r'^(?:hey[ ,]+)?(?:glide ?pilot|computer)[, ]+', '',raw,flags=re.I)
         if self.prefix and self.last_question(self.prefix):
             tail = self.words[len(self.prefix):].strip()
             if (len(plain(tail).split()) > 8 or unsafe(tail) or ACTION.search(plain(tail))
@@ -169,6 +170,17 @@ class Topic:
             if words:
                 self.saved = ''
             return '', ''
+        if self.saved and words in ('where did you get that','where did that come from',
+                                    'what source','which source','what is your source','show your sources'):
+            return 'citation',''
+        if self.saved and words in ('how about here','what about here','what about this','and here'):
+            return 'local',''
+        if self.saved and re.fullmatch(r'(?:and )?(?:the )?one before (?:that|it)',words):
+            if RELEASE.search(self.saved) and len(search_speech.VERSION.findall(self.saved))==1:
+                previous = self.saved + ' — the preceding stable release in that series'
+                if not unsafe(previous):
+                    return 'public',previous
+            return 'sequence',''
         if self.saved and PERSONAL_FOLLOW.search(words):
             return 'personal', ''
         if ACTION.search(words):
@@ -194,7 +206,10 @@ class Topic:
             return ('private','') if DIRECT.search(words) else ('','')
         release = (RELEASE.search(words) and (search_speech.VERSION.search(raw) or
                     any(part in search_speech.NAMES for part in words.split())))
-        direct = DIRECT.search(words) or (FRESH.search(words) or release) and ASK.search(words)
+        availability = re.fullmatch(
+            r'(?:is there|does \w+ have) (?:a |an )?(?:[\w-]+ ){0,4}app for (?:mac|macos|windows|iphone|ipad|android)', words)
+        direct = (DIRECT.search(words) or availability or (FRESH.search(words) or release) and ASK.search(words)
+                  or release and re.match(r'^(?:please )?find (?:the )?release date\b',words))
         more = self.saved and (FOLLOW.search(words) or RETRY.search(words))
         if self.last_question(raw):
             return 'product', ''
@@ -323,6 +338,44 @@ class Research:
         self.last_turn = None
         self.last = None
         self.started = None
+        self.busy_turn = None
+        self.facts = []
+        self.citation = None
+        self.draft_pin = None
+        self.draft_turn = None
+
+    def draft_context(self, turn):
+        if turn != self.draft_turn or not self.enabled:
+            return []
+        return [f.text for at,f in self.facts if time.monotonic()-at <= 300]
+
+    def draft_request(self, turn):
+        # Facts can move into a local draft. Never construct a web query from the editor.
+        words=plain(self.topic.words)
+        if self.facts and (re.search(r'\b(?:draft|unsent)\b',words)
+                and re.search(r'\b(?:both|dates|these|those|that|the results)\b',words)
+                or self.draft_turn is not None
+                and re.fullmatch(r'(?:make (?:it|that) )?(?:shorter|longer|keep (?:both |the )?dates)',words)):
+            self.draft_turn = turn
+        else:
+            self.draft_turn = None
+            self.draft_pin = None
+
+    def check_draft(self, turn, text, bound):
+        """Require both sourced dates verbatim when present. Do not guess a missing year."""
+        facts=self.draft_context(turn)
+        if not facts:return True
+        if self.draft_pin and (not bound or self.draft_pin!=(bound.pid,bound.wid,bound.thread,bound.field)):
+            return False
+        dates=r'\b(?:\d{4}-\d\d-\d\d|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) \d{1,2},? \d{4})\b'
+        return all(plain(date) in plain(text) for fact in facts for date in re.findall(dates,fact,re.I))
+
+    def cite(self):
+        if not self.facts or self.last != self.facts[-1][1] or time.monotonic()-self.facts[-1][0]>300:
+            return Finding('I don’t have a verified source for that answer.')
+        saved = self.facts[-1][1]
+        sites = dict.fromkeys(urlsplit(url).hostname for url in saved.sources)
+        return Finding('Source: '+', '.join(sites)+'. '+saved.text,saved.sources,'sourced',saved.checked)
 
     async def check_name(self, call, query, current):
         source=call.source
@@ -366,13 +419,15 @@ class Research:
         source = call.source
         turn = source.input_turn
         if turn == self.last_turn:
-            return self.last
+            return self.citation or self.last
+        self.citation = None
         # Only real delegations call this method. Wait out late words and never search a partial request.
         while current() and self.topic.at is not None:
             kind, query = self.topic.decide()
             if not kind:
                 # A delegated task outside this topic ends implicit public
                 # follow-ups. Never reuse a release query across desktop work.
+                self.draft_request(turn)
                 self.topic.saved = ''
                 return None
             remaining = self.topic.at + (3.8 if kind=='incomplete' else .65) - time.monotonic()
@@ -384,9 +439,16 @@ class Research:
         kind, query = self.topic.decide()
         if not kind:
             return None
+        if kind == 'citation' and self.enabled:
+            result = self.citation = self.cite()
+            self.last_turn = turn
+            call.report('research',result)
+            return result
         if kind != 'public' or not self.enabled:
             result = Finding({'private':PRIVATE,'personal':PERSONAL,
                               'product':'Which product do you mean?',
+                              'local':'Which local detail do you mean?',
+                              'sequence':'Which release or sequence do you mean?',
                               'incomplete':'Which public topic should I check?'}.get(kind,OFF), status=kind if kind!='public' else 'disabled')
         else:
             if self.started == turn:
@@ -403,6 +465,7 @@ class Research:
             call.report('action','Checking public sources…')
             self.topic.remember(query)
             busy = None
+            self.busy_turn = turn
             try:
                 busy = asyncio.create_task(request(query, model, source.claude_key if source.claude_model else call.search_key))
                 async with asyncio.timeout(23):
@@ -419,6 +482,8 @@ class Research:
                     call.estimate.partial = True
                 result = Finding(UNAVAILABLE,status='unavailable')
             finally:
+                if self.busy_turn == turn:
+                    self.busy_turn = None
                 if busy and not busy.done():
                     busy.cancel()
                     if call.estimate:
@@ -428,6 +493,10 @@ class Research:
             call.log('research.result', provider=provider, result=result.status, count=len(result.sources),
                      duration_ms=int((time.monotonic()-started)*1000))
         result=Finding(result.text,result.sources,result.status,datetime.datetime.now().astimezone().strftime('%d %b %Y · %H:%M %Z'))
+        if result.status=='sourced' and result.sources:
+            self.facts = [*self.facts[-1:],(time.monotonic(),result)]
+            self.draft_turn = None
+            self.draft_pin = None
         self.last_turn, self.last = turn, result
         call.report('research',result)
         return result

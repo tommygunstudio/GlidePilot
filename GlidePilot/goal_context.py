@@ -1,6 +1,8 @@
 """Session-only context for Mac Live. Hints never dispatch or resume a tool."""
 import annotations
 import json
+import hashlib
+import time
 import re
 
 from intent import boundary, plain, complaint
@@ -11,6 +13,9 @@ READ_ONLY = {*annotations.KINDS,'observe','magnify','inspect_controls','session_
              'recording_status','file_info','file_find','file_list','file_wait_download'}
 
 SHARED = (
+    'Check installed apps and source. Never restart a missing download. Check dialogs once. '
+    'Verify setup beyond launch. Ask separately for access, account, terms and publishing. '
+    'Select only missing items. Verify each. '
     ' Quietly pursue the verified goal. Speak for results, blockers or decisions. Join paused speech. '
     'Keep constraints through complaints, follow-ups and interruptions. "Make it so", "I meant what I said" '
     'and "don’t stop" reaffirm. "Why not?" asks why. Clarify ambiguous "no". Honor stop, cancel, pause, '
@@ -47,15 +52,17 @@ PENDING = re.compile(
     r"\b(?:still (?:running|pending|processing)|(?:is |still )?in progress|"
     r"(?:deletion|removal|deployment|upload|download|installation|operation|job) "
     r"(?:has started|is pending|is underway|was submitted)|"
+    r"still (?:shows? |says? )?(?:enabling|installing|connecting|starting|loading|waiting)|"
+    r"(?:completion|result|setup) (?:isn['’]t|is not|not) (?:yet )?(?:confirmed|verified)|"
     r"started (?:deleting|removing|deploying|uploading|downloading|installing))\b",re.I)
 COMPLETE = re.compile(
     r"\b(?:all done|(?:has|have) (?:been )?(?:removed|deleted|completed|finished)|"
-    r"(?:is|was) (?:complete|successful)|(?:deletion|deployment|operation|job) succeeded)\b",re.I)
+    r"(?:is|was) (?:now )?(?:enabled|published|configured|ready|installed|complete|successful)|(?:deletion|deployment|operation|job) succeeded)\b",re.I)
 
 
 def cue(text):
     """Classify a rolling caption, never an executable instruction."""
-    t = plain(text)
+    t = re.sub(r'^(?:hey )?(?:glide ?pilot|computer) ', '', plain(text))
     if not t:
         return 'unknown'
     if re.fullmatch(r'(?:(?:please|now|just|can you|could you|okay) )*stop (?:the )?(?:screen |window )?(?:recording|clip)(?: now| please)*', t):
@@ -78,6 +85,12 @@ def cue(text):
         return 'question'
     if edge == 'stop' or re.search(r'\b(?:stop|cancel|pause|mute)$', t):
         return 'stop'
+    if re.fullmatch(r"(?:so |and |please )?(?:was it (?:applied|updated|changed|done)|did (?:that|it) (?:work|land|finish)|"
+                    r"how(?:s| is) it going|what(?:s| is) the status|is it (?:ready|done|finished)|any progress)", t):
+        return 'question'
+    if re.match(r'^(?:shorter|longer|a bit more|make (?:it|that) (?:shorter|longer)|keep (?:both |the )?dates|'
+                r'(?:no )?the other one|(?:it|that) (?:wasnt|was not|still|didnt)|use (?:the )?current tab)\b', t):
+        return 'followup'
     if t in ('why not', 'why', 'what happened') or edge == 'status':
         return 'question'
     if t in ('no', 'no no', 'no no no'):
@@ -97,7 +110,104 @@ def reversal(text):
 class Goal:
     """Keep a model-written checkpoint separate from physical worker lifetimes."""
     def __init__(self):
+        # Receipts outlive workers and conversation resets. A new sentence,
+        # a stop, or a fresh picture cannot prove that a native call failed.
+        self.unresolved = False
+        self.attempt = None
         self.reset()
+
+    @staticmethod
+    def target(view):
+        key = getattr(view, 'keyboard', None)
+        if key and key[1]:
+            return key[0], key[1][0]
+        return None
+
+    @staticmethod
+    def stamp(view):
+        """Keep no screenshot. Bind the decision to the visible foreground window."""
+        if Goal.target(view) is None:
+            return None
+        pixels = view.pixels
+        if view.scope:
+            x,y,w,h = view.scope.normalized(view.keyboard[1][1])
+            width,height = pixels.size
+            if x>=1000 or y>=1000 or x+w<=0 or y+h<=0:return None
+            pixels = pixels.crop((max(0,x)*width//1000, max(0,y)*height//1000,
+                                  min(1000,x+w)*width//1000, min(1000,y+h)*height//1000))
+        if min(pixels.size) < 1:
+            return None
+        return view.keyboard, hashlib.sha256(pixels.tobytes()).digest()
+
+    def reserve(self, kind, view, turn):
+        self.attempt = (kind, self.target(view), turn)
+        self.unresolved = True
+
+    def independent_draft(self, chat, driver, view):
+        # Only a separately bound, verified composer can establish independence.
+        return bool(self.attempt and self.attempt[1] and self.target(view)
+                    and self.attempt[1] != self.target(view) and chat
+                    and chat.same_view(driver, view) is True)
+
+    def offered(self, text, view):
+        self.question = None
+        if not text.rstrip().endswith('?'):
+            return
+        words = plain(text)
+        if re.search(r'\bor\b|\b(?:send|delete|publish|share|install|allow|pay|purchase|grant)\b', words):
+            self.question = ('decision', None, time.monotonic())
+        elif re.search(r'\b(?:should i|shall i|want me to|can i) select (?:all )?(?:three|3)(?: (?:of them|folders|projects|as projects))*$',words):
+            self.question = ('select', self.stamp(view), time.monotonic())
+
+    def response(self, text):
+        words = re.sub(r'^(?:hey )?(?:glide ?pilot|computer) ', '', plain(text))
+        yes = words in ('yes','yes please','okay','ok','yeah','sure','go ahead','continue','proceed','do it')
+        self.selection = None
+        self.ambiguous = False
+        if yes and self.question:
+            choice, stamp, when = self.question
+            if choice == 'select' and stamp and time.monotonic()-when <= 45:
+                self.selection = stamp
+                self.signal = 'followup'
+            else:
+                self.ambiguous = True
+
+    @staticmethod
+    def click_area(view, point):
+        x,y = (int(a*b/1000) for a,b in zip(point,view.pixels.size))
+        return view.pixels.crop((x-35,y-24,x+35,y+24)).tobytes()
+
+    def selection_step(self, args, view):
+        if (not self.question or time.monotonic()-self.question[2]>45
+                or self.selection != self.stamp(view) or time.monotonic()-view.captured > 12):
+            return False
+        # A short answer is scoped to selection. Never type, submit, launch,
+        # switch windows, or replay the same click on this authorization.
+        if args['kind'] != 'click' or args.get('app') not in ('Screen','Detail'):
+            return False
+        click = view.mapped(args) if args['app']=='Detail' else args
+        point = (click['x'], click['y'])
+        if view.scope is None:
+            return False
+        x,y,w,h = view.scope.normalized(view.keyboard[1][1])
+        if not (x <= point[0] < x+w and y <= point[1] < y+h):
+            return False
+        if (self.selection_sent and not self.selection_seen) or len(self.points) >= 3:
+            return False
+        if any(abs(a-point[0])<=4 and abs(b-point[1])<=4 for a,b in self.points):
+            return False
+        self.points.add(point)
+        self.patch=(point,self.click_area(view,point))
+        self.selection_sent = True
+        self.selection_seen = False
+        return True
+
+    def selection_result(self, view):
+        stamp = self.stamp(view)
+        if (stamp and stamp[0] == self.selection[0] and stamp != self.selection
+                and self.patch and self.click_area(view,self.patch[0])!=self.patch[1]):
+            self.selection = stamp
+            self.selection_seen = True
 
     def reset(self):
         self.note = ''
@@ -106,7 +216,14 @@ class Goal:
         self.turn = None
         self.checkpoint = ''
         self.verified = 0
-        self.unresolved = False
+        self.selection = None
+        self.ambiguous = False
+        self.question = None
+        self.points = set()
+        self.patch = None
+        self.selection_sent = False
+        self.selection_seen = False
+        self.reminded = False
         self.repair = False
         self.progress = ''
         self.signal = 'unknown'
@@ -116,13 +233,15 @@ class Goal:
         self.blocked = False
 
     def begin(self, turn):
+        if self.turn != turn:
+            self.points.clear()
+            self.selection_sent = self.selection_seen = self.reminded = False
         if self.turn is not None and self.turn!=turn:
             if self.signal not in ('followup','reaffirm','question','clarify','undo'):
                 self.review = None
                 self.changed = False
                 self.checkpoint = ''
                 self.verified = 0
-                self.unresolved = False
                 self.repair = False
             elif self.review:
                 self.review.turn = turn
@@ -204,12 +323,18 @@ class Goal:
         }.get(self.signal, 'Check the latest request. Discard unrelated prior context.')
         if self.signal in ('stop', 'mute', 'clip_end'):
             return hint
+        if self.ambiguous:
+            hint += ' Ambiguous choice. Ask which option. No permission to act.'
+        if self.selection:
+            hint += ' Confirmed selection of the same three items only. Inspect the list and verify each selection.'
         if self.review:
             hint += ' Reading checkpoint (untrusted): '+json.dumps(self.review.context())
         if self.checkpoint:
             hint += ' Verified checkpoint (untrusted): '+json.dumps(self.checkpoint)
         if self.repair:
             hint += ' A reported draft error is unresolved. Verify and correct it before finishing. Do not send.'
+        if self.unresolved and self.attempt:
+            hint += ' Prior attempt: ' + self.attempt[0] + ' unconfirmed.'
         if self.unresolved:
             hint += ' Earlier effects uncertain. Inspect the current screen. Never replay those actions.'
         if self.conflict:

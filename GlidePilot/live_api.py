@@ -1,7 +1,7 @@
 """One full-duplex WebRTC call. Optional research and speech checks reuse the OpenAI key during the call."""
 import asyncio, json, math, time, urllib.request, urllib.error, re
 from diagnostics import Journal, recorder
-from intent import VoiceEnd, boundary, correction
+from intent import Attention, VoiceEnd, boundary, correction
 from intelligence import Router, STATUS
 from goal_context import PENDING, COMPLETE, cue
 from live_cost import Estimate, VIDEO_CENTS_PER_MINUTE
@@ -121,6 +121,8 @@ class Call:
         self.chars={'input':0,'output':0}
         self.search_key = ''
         self.voice_end=VoiceEnd() if getattr(source,'voice_end_enabled',False) is True else None
+        self.attention=Attention() if self.voice_end and getattr(source,'one_shot',False) is not True else None
+        self.ignored_owners=set()
         self.last_who=None
         self.caption=''
         self.input_tail=''
@@ -140,6 +142,7 @@ class Call:
         self.extra_delegations={}
         self.finish_notices=set()
         self.steer_finish=False
+        self.pending_target=None
         self.pending_turn=None
         self.pending_notice=None
         self.pending_after=0
@@ -212,6 +215,7 @@ class Call:
                 or self.pending_notice==self.source.generation
                 or not isinstance(text,str) or not PENDING.search(text)):
             return
+        self.pending_target=goal.target(self.source.view) if goal else None
         self.pending_turn=self.source.input_turn
         self.pending_notice=self.source.generation
         self.pending_after=len(self.source.calls)
@@ -232,6 +236,8 @@ class Call:
 
     def rechecked(self,seq):
         if not self.needs_check() or seq<=self.pending_after:return
+        if self.pending_target and self.source.goal.target(self.source.view)!=self.pending_target:
+            return
         self.log('outcome.rechecked',generation=self.source.generation,seq=seq)
         # Only the model can interpret the new image. A capture is never
         # itself a successful outcome or an authorization to take action.
@@ -320,8 +326,31 @@ class Call:
                 if who=='output' and self.voice_end and self.voice_end.due is not None:
                     return  # A model cannot confirm or refuse local shutdown.
                 speaker_changed=self.last_who!=who
+                if self.attention:
+                    if who=='output' and self.attention.quiet:return
+                    if who=='input' and e['delta']:
+                        was_quiet=self.attention.quiet
+                        delta=self.attention.hear(e['delta'],time.monotonic(),speaker_changed and not was_quiet)
+                        if delta is None:
+                            if not was_quiet:
+                                self.log('speech.aside')
+                                self.source.speaker.interrupt()
+                                # An early delegation may have claimed an incomplete prefix.
+                                if self.last_who=='input' and getattr(self.source,'last_input',None) is not None and (
+                                        time.monotonic()-self.source.last_input < 1.25):
+                                    self.source.cancel.set()
+                            return
+                        if was_quiet:
+                            self.log('speech.addressed')
+                            self.last_who=None
+                            self.caption=''
+                            self.input_tail=''
+                            speaker_changed=True
+                            e=dict(e,delta=delta)
                 if speaker_changed:
                     self.log('transcript.start',kind=who,generation=getattr(self.source,'generation',0))
+                    if who=='input' and getattr(self.source,'goal',None):
+                        self.source.goal.offered(self.caption,getattr(self.source,'view',None))
                     self.caption=''
                     if who=='input':self.report('output','')
                     self.last_who=who
@@ -346,6 +375,9 @@ class Call:
                     if goal:
                         signal=cue(self.input_tail)
                         goal.heard(signal)
+                        if not before and not speaker_changed:
+                            goal.question=None
+                        goal.response(self.input_tail)
                         if signal=='followup' and getattr(self.source.controls.chat,'bound',None):
                             goal.finding(self.input_tail)
                         if signal=='followup' and goal.review and not goal.review.reason:
@@ -370,7 +402,8 @@ class Call:
                     if getattr(self.source,'voice_goals',None) is not None:
                         self.source.voice_goals.heard(self.source,delta)
                     if self.pending_turn is not None:
-                        self.status_followup=bool(STATUS.fullmatch(self.input_tail.strip()))
+                        self.status_followup=bool(STATUS.fullmatch(self.input_tail.strip())
+                                                  or goal and goal.signal=='question')
                         if halt:
                             self.pending_turn=None
                             self.status_followup=False
@@ -418,6 +451,10 @@ class Call:
                     self.log('delegation.ignored')
                     return
                 delegation=meta.get('id')
+                if self.attention and self.attention.quiet:
+                    if isinstance(delegation,str):self.ignored_owners.add(delegation)
+                    self.log('delegation.ignored')
+                    return
                 if self.claude and (not isinstance(delegation,str) or not delegation):return
                 if delegation:
                     if delegation in self.seen_delegations:return
@@ -464,6 +501,8 @@ class Call:
                     if (costly is True and self.router and owner and owner==self.delegation_id
                             and self.worker_turn==self.source.input_turn):
                         self.expensive_worker=True
+                if self.attention and (self.attention.quiet or owner in self.ignored_owners):
+                    return
                 if owner and owner in self.extra_delegations:
                     # Usage was already counted. Acknowledge any pending tool
                     # with a terminal result, never run it or adopt its worker.
@@ -488,6 +527,15 @@ class Call:
                 frame=await track.recv()
                 self.count['received']+=1
                 if not self.stop.is_set() and not (self.voice_end and self.voice_end.due is not None):
+                    if self.attention and self.attention.quiet:continue
+                    # Only discard progress during the exact public request.
+                    # Errors, the answer, coaching and new turns pass immediately.
+                    research = getattr(self.source,'research',None)
+                    if (research and getattr(research,'busy_turn',None) is not None
+                            and research.busy_turn == self.source.input_turn
+                            and not getattr(self.source,'one_shot',False)
+                            and not re.search(r'walk me through|talk me through|explain as',research.topic.words,re.I)):
+                        continue
                     self.source.output(frame)
         except MediaStreamError:
             if not self.stop.is_set():

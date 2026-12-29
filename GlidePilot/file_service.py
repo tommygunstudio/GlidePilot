@@ -8,7 +8,8 @@ import datetime,errno,json,os,re,selectors,stat,subprocess,tempfile,threading,ti
 OPS=('find','list','wait_download','info','open','reveal','create_folder','copy','move','rename','trash')
 PARTIAL=('.download','.crdownload','.part')
 WAIT_SECONDS=60
-START_SECONDS=6
+START_SECONDS=15
+STALL_SECONDS=18
 POLL_SECONDS=.25
 TYPES=('any','app','folder','file')
 FIELDS={
@@ -41,7 +42,9 @@ def file_args(data):
     if op in ('find','rename','create_folder','wait_download') and not name.strip():raise ValueError
     if op=='wait_download' and (not tokens(name) or '/' in name or data['page'] or data['category'] not in ('any','file')):raise ValueError
     if op not in ('find','list','wait_download'):
-        if data['page'] or data['category']!='any':raise ValueError
+        app_ref=(not WINDOWS and op=='open' and data['category']=='app' and not data['destination']
+                 and re.fullmatch(r'F[1-9][0-9]*',data['source']))
+        if data['page'] or (data['category']!='any' and not app_ref):raise ValueError
         if name and (op not in ('rename','create_folder','copy','move') or
                      name in ('.','..') or '/' in name or ':' in name or not name.isprintable()):raise ValueError
     if op in ('copy','move') and not data['destination']:raise ValueError
@@ -207,7 +210,11 @@ def copy_item(item,folder,dest,ok):
 
 MESSAGES={
     'download_pending':'The transfer is still incomplete. Check browser progress or a permission dialog. Do not restart the download.',
-    'download_missing':'No new matching download appeared. Inspect the browser for a dialog or try another visible download control.',
+    'download_missing':'No new matching download appeared. Inspect the browser for a dialog once. Do not restart the download.',
+    'download_ambiguous':'More than one file or a replaced transfer matched. Do not open either. Check the browser.',
+    'download_stalled':'Transfer progress stopped. Check for a permission sheet once. Do not restart the download.',
+    'download_opened':'An open was already requested. Inspect the installer without opening it again.',
+    'transfer_focus':'The original window is no longer active. Return to it to continue. No input sent.',
     'incomplete':'Download in progress. Wait for the completed file.',
     'cancelled':'Request cancelled.',
     'stale':'This item changed. Find it again before acting.',
@@ -277,7 +284,39 @@ class FileService:
         self.counter=0
         self.pages={}
         self.started_ns=time.time_ns()
+        self.origin=None
+        self.waiting_on=None
+        self.transfer_files=set()
+        self.open_requests=set()
+        self.wait_credit=0.
+        self.transfer_end=None
+        self.observer=None
+        self.pending_path=None
         self.last_partial=None
+
+    def before_input(self, view):
+        # Use the filesystem birth time as a cutoff. No directory access on
+        # unrelated clicks. A pre-existing file cannot qualify by being touched.
+        if WINDOWS:return
+        self.started_ns=time.time_ns()
+        self.origin=getattr(view,'keyboard',None)
+        self.waiting_on=None
+        self.transfer_end=None
+        self.pending_path=None
+
+    def in_scope(self):
+        if not self.waiting_on:return True
+        from visual_loop import focus
+        from proactive_actions import unlocked
+        return (self.s.actions and not self.s.stop.is_set() and unlocked()
+                and self.s.driver.input_allowed() and focus(self.s.driver)==self.waiting_on)
+
+    def recent(self, item):
+        born=item.identity[2]
+        if born and int(born*1e9)+1000<self.started_ns:
+            return False
+        return (item.changed_ns if item.changed_ns is not None else item.stamp)>=self.started_ns
+
 
     def close(self):
         self.refs.clear()
@@ -426,16 +465,39 @@ class FileService:
                 path=Path(e.path)
                 target=path.with_suffix('') if e.name.casefold().endswith(PARTIAL) else path
                 n=fold(target.name)
-                if all(w in n for w in words):yield path
+                if all((w in tokens(n) if len(w)<=2 else w in n) for w in words):
+                    yield path
 
     def wait_download(self,folder,name,cancel,ok,deadline,marker=None):
         """Observe only metadata in one folder. Never open, run or copy a result."""
         if folder.category!='folder':raise Issue('not_folder')
         words=tokens(name)
         start=time.monotonic()
-        end=min(start+WAIT_SECONDS,deadline-.25)
+        if self.transfer_end is None:
+            self.transfer_end=start+WAIT_SECONDS
+        end=min(self.transfer_end,deadline-.25)
+        if self.origin:self.waiting_on=self.origin
+        began=None
+        signature=None
+        last_change=start
+        tracked=None
+        self.wait_credit=0.
+        observer=self.observer
         self.s.log('download.wait')
         previous={}
+        if self.pending_path:
+            if (self.pending_path.parent!=folder.path or (marker and marker!=self.pending_path)):
+                raise Issue('download_ambiguous')
+            marker=self.pending_path
+            final=marker.with_suffix('')
+            if not all((w in tokens(final.name) if len(w)<=2 else w in fold(final.name)) for w in words):
+                raise Issue('download_ambiguous')
+            for path in self.download_paths(folder,words,{},ok):
+                if path in (marker,final):continue
+                try:other=Item.capture(path)
+                except FileNotFoundError:continue
+                if self.recent(other) and (other.path,other.identity) not in self.transfer_files:
+                    raise Issue('download_ambiguous')
         active={marker.with_suffix(''):{marker}} if marker else {}
         last_status=-1
         while time.monotonic()<end:
@@ -444,17 +506,45 @@ class FileService:
             pending=set()
             candidates={}
             detected={}
+            markers=[]
             for path in self.download_paths(folder,words,active,ok):
                 check(ok)
                 try:item=Item.capture(path)
                 except FileNotFoundError:continue
                 if path.name.casefold().endswith(PARTIAL):
-                    if item.category in ('file','folder'):
+                    if item.category in ('file','folder') and self.recent(item):
                         target=path.with_suffix('')
+                        # Safari packages can keep a constant directory mtime.
+                        # Only stat the known payload. Never read its contents.
+                        payload=None
+                        if item.category=='folder':
+                            try:payload=Item.capture(path/target.name)
+                            except FileNotFoundError:pass
+                        markers.append((item,payload))
                         pending.add(target)
                         detected.setdefault(target,set()).add(path)
-                elif item.category=='file' and item.size and item.changed_ns>=self.started_ns:
+                elif (item.category=='file' and item.size and self.recent(item)
+                      and (item.path,item.identity) not in self.transfer_files):
                     candidates[path]=item
+            now=time.monotonic()
+            if len(pending | candidates.keys())>1 or len(markers)>1:
+                raise Issue('download_ambiguous')
+            if markers:
+                if self.origin:
+                    from proactive_actions import unlocked
+                    if not unlocked() or not self.s.driver.input_allowed():raise Issue('cancelled')
+                key=markers[0][0].identity[:2]
+                if tracked and tracked!=key:raise Issue('download_ambiguous')
+                tracked=key
+                self.pending_path=markers[0][0].path
+                if began is None:began=now
+                if markers!=signature:
+                    last_change=now
+                    signature=markers
+                if now-last_change>=STALL_SECONDS:raise Issue('download_stalled')
+                if observer and observer is self.observer:observer(now-began)
+            if began is not None and observer is self.observer:
+                self.wait_credit=min(now-began,WAIT_SECONDS)
             if not active:active=detected
             if active:
                 candidates={p:i for p,i in candidates.items() if p in active and p not in pending}
@@ -462,6 +552,17 @@ class FileService:
             if ready:
                 check(ok)
                 stable=[item.verify() for item in ready[:PAGE]]
+                # A second similarly named file may have arrived since pinning.
+                for path in self.download_paths(folder,words,{},ok):
+                    if path==stable[0].path:continue
+                    try:other=Item.capture(path)
+                    except FileNotFoundError:continue
+                    if self.recent(other) and (other.path,other.identity) not in self.transfer_files:
+                        raise Issue('download_ambiguous')
+                check(ok)
+                self.transfer_files.add((stable[0].path,stable[0].identity))
+                self.transfer_end=None
+                self.pending_path=None
                 self.pages.clear()
                 self.s.log('download.ready',count=len(stable),duration_ms=int((time.monotonic()-start)*1000))
                 return stable,len(ready)>PAGE,False
@@ -549,6 +650,7 @@ class FileService:
                     os.startfile(app.path,arguments=subprocess.list2cmdline([str(p)]))
                 else:os.startfile(p)
                 return 'Requested open. Verify on screen.'
+            if a['category']=='app' and src.category!='app':raise Issue('not_app')
             cmd=['/usr/bin/open']
             if a['destination']:
                 app=self.resolve(a['destination'],True)
@@ -556,8 +658,17 @@ class FileService:
                 cmd+=['-a',str(app.path)]
             src.verify()
             check(ok)
+            if self.pending_path:raise Issue('download_pending')
+            if not self.in_scope():raise Issue('transfer_focus')
+            key=(src.path,src.identity)
+            if key in self.transfer_files or p.suffix.casefold() in ('.dmg','.pkg'):
+                request=(src.path,src.identity[:3])
+                if request in self.open_requests:raise Issue('download_opened')
+                self.open_requests.add(request)
+            check(ok)
             response=subprocess.run([*cmd,str(p)],timeout=8,env=ENV,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             if response.returncode:raise Issue('open_failed')
+            self.waiting_on=None
             if src.category=='app':
                 for _ in range(12):
                     if not ok():break

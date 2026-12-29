@@ -1,4 +1,12 @@
-# GlidePilot Build 112 for macOS
+# GlidePilot Build 113 for macOS
+
+Build 113 is a local test build. The public download below is build 112.
+
+- Interrupted input stays protected when you ask for status or correct a request. The worker checks the screen before continuing.
+- During a browser transfer, GlidePilot watches file metadata locally. An identified partial transfer can use up to 60 seconds of bounded observation outside Claude’s 90 seconds of active work. Session and action limits still apply. If the window changes, return to the original window to continue.
+- Ask “Where did you get that?” to hear the source of a recent verified public answer. Research stays separate from private drafts. “Shorter” and “Keep the dates” can refer to that unsent draft.
+- During Live, direct requests and follow-ups need no wake word. GlidePilot aims to stay quiet during side conversations. To regain its attention, say “GlidePilot” followed by the request. This is a conversational safeguard, not speaker authentication. Microphone audio still goes to OpenAI while sharing. Mute the mic for privacy.
+- Live keeps the OpenAI voice. Ask “Talk me through it” for guidance. Use “Stop” to interrupt work or “End and mute” to disconnect.
 
 > [Download build 112 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-112/GlidePilot-112-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
