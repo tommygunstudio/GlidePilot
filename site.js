@@ -27,14 +27,14 @@ popup.onclose=()=>{film.pause();film.removeAttribute('src');film.replaceChildren
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 $('#close').onclick=()=>popup.close();
 const guideTerms={
- voice:'quick command shortcut control option space follow up pointer circle arrow live stop end mute disconnect read long thread discussion review scroll draft typo undo',
+ voice:'quick command shortcut control option space follow up pointer circle arrow live stop end mute disconnect read long thread discussion review scroll draft typo undo web public search lookup question research sources links citation followup software release date version ai speech check recognition correction product names openai claude',
  'menu-bar':'paper plane overlay settings language mute full app',
  proactive:'proactive mode goals schedule automatic autonomy trigger event shortcut ai brief folder report',
  'voice-goals':'voice goals alert chime speech snooze offline reminders',
  missions:'missions autonomous automation desktop terra textedit verify',
  'sort-copies':'free mission organize organise folders files local sorted',
  walkthroughs:'walkthroughs arrows numbered lessons floating cards chart palette preview',
- 'api-key':'keychain credentials',costs:'pricing spend budget limits'
+ 'api-key':'keychain credentials',costs:'pricing spend budget limits web search ai speech check fees'
 };
 const search=$('.search input');if(search)search.oninput=()=>{
  let count=0;const q=search.value.trim().toLowerCase();
