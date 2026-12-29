@@ -187,7 +187,7 @@ class History:
             self.steps = (self.steps + [step])[-3:]
         if app and clean(app) and len(app) <= 40:
             self.app = app
-        if kind in ('chat_prepare','chat_draft'):
+        if kind in ('chat_prepare','chat_draft','chat_undo'):
             self.chat = 'Draft unconfirmed'
         elif kind == 'chat_send':
             self.chat = 'Send unconfirmed'
@@ -198,7 +198,7 @@ class History:
         if kind not in ('observe','magnify','inspect_controls') or outcome == 'blocked':
             self.blocked = outcome == 'blocked'
         if outcome == 'verified':
-            if kind in ('chat_prepare','chat_draft'):
+            if kind in ('chat_prepare','chat_draft','chat_undo'):
                 self.chat = 'Draft only'
             elif kind == 'chat_send' or (kind == 'chat_check' and receipt):
                 self.chat = 'Outgoing message verified'

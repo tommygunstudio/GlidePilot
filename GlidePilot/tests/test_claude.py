@@ -62,7 +62,9 @@ class Client(unittest.IsolatedAsyncioTestCase):
     async def test_conversational_end_and_mute(self):
         await self.guidance()
         for i,phrase in enumerate(('Okay, you can end and mute', 'You can stop sharing my screen',
-                                   'Please go ahead and end sharing now', 'Okay you may end and mute please')):
+                                   'Please go ahead and end sharing now', 'Okay you may end and mute please',
+                                   'Yeah, end and mute', 'Thanks, end and mute', 'Alright, end the session',
+                                   "I'm done, end and mute")):
             self.s.stop.clear()
             self.utterance(*list(phrase))
             self.assertFalse(self.s.stop.is_set())

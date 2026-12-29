@@ -42,11 +42,37 @@ def correction(delta, before='', pause=0.0, speaker_changed=False):
     return ''
 
 
+def complaint(value):
+    """Context cue only. An objection is never permission to operate."""
+    t=plain(value)
+    return bool(re.search(
+        r"\b(?:thats (?:wrong|not (?:right|it|what i meant))|i (?:dont|do not) like (?:that|this)|"
+        r"(?:you|it) (?:still )?(?:didnt|did not|havent|hasnt|missed|forgot)|"
+        r"(?:still|same) (?:a |the )?(?:typo|wrong|misspelt|misspelled|unchanged|incorrect)|"
+        r"(?:typo|mistake|error) (?:is )?still|nothing changed|that didnt work|"
+        r"(?:you made|you left|theres|there is) (?:a |another )?(?:typo|spelling error)|"
+        r"you (?:misspelled|misspelt)|it still says|"
+        r"(?:fix|correct) (?:that|it|the typo)|why didnt you)\b", t))
+
+
+DISCONNECT = re.compile(
+    r'(?:(?:yes|yeah|yep|alright|right|great|thanks|thank you|im done|thats all|ok|okay|please|now|'
+    r'can you|could you|would you|just|you can|you may|go ahead and) )*'
+    r'(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
+    r'(?:stop|end|finish) (?:the |this )?(?:live )?session|stop listening|'
+    r'mute(?: (?:the |my |your )?(?:mic|microphone|yourself))?|end and mute)'
+    r'(?: now| please| thanks| thank you)*')
+
+
+def end_sharing(value):
+    return bool(DISCONNECT.fullmatch(plain(value)))
+
+
 def boundary(value):
     t=plain(value)
     if not t:return ''
     if re.fullmatch(r'(?:please )?(?:delete|send|change|move|do) (?:nothing|none of (?:it|them))(?: please)?',t):return 'stop'
-    if re.fullmatch(r'(?:(?:ok|okay|please|now|can you|could you|would you|just) )*(?:stop sharing|end sharing|(?:stop|end|finish) (?:the |this )?(?:live )?session|stop listening|mute(?: (?:the |my |your )?(?:mic|microphone|yourself))?|end and mute)(?: now| please| thanks)*',t):
+    if end_sharing(t):
         return 'mute'
     if re.match(r'^(?:(?:ok|okay|please|now|hey|actually|just|can you|could you|would you) )*(?:stop|pause|cancel|hold on|hold up|hang on|wait|never mind|nevermind|forget it|leave it|dont continue|do not continue|thats enough|no more)\b',t):
         return 'stop'

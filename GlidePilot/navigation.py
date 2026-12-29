@@ -15,7 +15,7 @@ if __import__('host').WINDOWS:
     KEYS.update({'go back':'option+left','go forward':'option+right'})
     BROWSERS.update({'chrome','msedge','brave'})
 SCROLL = {'scroll down': -5, 'scroll up': 5}
-SPEEDS = {'slow': .55, 'normal': .28, 'fast': .12}
+SPEEDS = {'slow': .55, 'normal': .28, 'fast': .12, 'review': .18}
 COMMANDS = (*KEYS, *SCROLL)
 
 
@@ -74,6 +74,12 @@ def run(controls, args, cancel, deadline, valid):
                 and d.input_allowed(frame.target_pid) and foreground_frame(d,s.did) == frame)
 
     repeat = args['kind'] == 'scroll_run'
+    if (repeat or args['kind']=='scroll') and getattr(s,'goal',None) is not None and getattr(s,'live_review',False) is True:
+        import thread_review
+        return thread_review.run(controls,args,cancel,deadline,current,frame,
+                                 SPEEDS[args['text']] if repeat else .12)
+    if args['text']=='review':
+        return 'Stopped. Thread review requires Live Mac control.'
     if repeat:
         if not s.view or s.view.generation != generation:
             return 'No recent display frame. Observe the intended scroll area first.'

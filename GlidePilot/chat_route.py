@@ -12,13 +12,32 @@ from desktop import contains
 from window_index import attribute, rect, near, pending_sheet
 from workspace_control import foreground_frame
 
-KINDS = ('chat_check', 'chat_draft', 'chat_send')
+KINDS = ('chat_check', 'chat_draft', 'chat_send', 'chat_undo')
 ROUTE = ('Stopped. Use chat_check on the intended @window with its exact thread title and '
          'focused composer, then chat_draft and a separate chat_send. No raw chat input.')
 UNKNOWN = ('Stopped. Send unconfirmed. Inspect the same thread with chat_check. Never resend. '
            'Only a distinct new user request can pair named chat_check and a different chat_draft '
            'in an empty composer. This cannot confirm the earlier delivery.')
 SEND = {'send', 'send message', 'send prompt', 'submit prompt', 'send now'}
+
+
+def spelling_change(before, after):
+    """One local word edit. Never infer the replacement from screen text."""
+    if not before or not after or before==after or max(len(before),len(after))>4096:
+        return False
+    a,b = (re.split(r'(\W+)',text) for text in (before,after))
+    if len(a)!=len(b):
+        return False
+    changes = [(x,y) for x,y in zip(a,b) if x!=y]
+    if len(changes)!=1:
+        return False
+    x,y = changes[0]
+    if not (x.isalpha() and y.isalpha()) or min(len(x),len(y))<2:
+        return False
+    x,y = x.casefold(),y.casefold()
+    i = next((i for i,(c,d) in enumerate(zip(x,y)) if c!=d), min(len(x),len(y)))
+    return (x[i+1:]==y[i+1:] and len(x)==len(y) or x[i:]==y[i+1:]
+            or x[i+1:]==y[i:] or x[i:i+2]==y[i:i+2][::-1] and x[i+2:]==y[i+2:])
 
 
 def chat_app(d, pid, name=''):
@@ -169,6 +188,9 @@ class Bound:
     codex_keys:bool=False
     marker:str=''
     empty_only:bool=False
+    corrected:bool=False
+    previous:str|None=None
+    restored:bool=False
 
 
 class Chat:
@@ -194,9 +216,23 @@ class Chat:
         return (d.foreground()[0]==pid and attribute(ax,app,'AXFocusedWindow')==b.win
                 and near(rect(ax,b.win),box) and still_selected(d,b.win,b.thread))
 
+    def verify_draft(self, source, valid):
+        """Re-read the pinned visible composer before making a completion claim."""
+        from visual_entry import secure_input
+        b,d = self.bound,source.driver
+        if not b or b.attempted or not b.verified or not source.view or not valid():
+            return False
+        def current():
+            return (valid() and self.bound is b and d.input_allowed() and d.input_allowed(b.pid)
+                    and not secure_input() and self.same_view(d,source.view)
+                    and not pending_sheet(d.ax,b.win)
+                    and attribute(d.ax,d.ax.AXUIElementCreateApplication(b.pid),'AXFocusedUIElement')==b.field)
+        return current() and chat_editor.editor_text(d.ax,b,b.draft)==b.draft and current()
+
     def draft_only(self,turn):
         b=self.bound
-        return bool(b and b.send_turn==turn and b.draft and b.verified and not b.attempted)
+        return bool(b and (b.send_turn==turn or b.corrected and b.draft_turn==turn)
+                    and (b.draft or b.restored) and b.verified and not b.attempted)
 
     def unconfirmed(self,turn):
         b=self.bound
@@ -370,6 +406,37 @@ class Chat:
             if b.confirmed:self.pending_turn=None
             return ('Observed original thread. Inspect the newest visible reply in this fresh view.'
                     if b.confirmed else 'Verified thread and composer. Check for an existing draft before writing.')
+        if kind=='chat_undo':
+            # The model supplies no text. Only the pinned editor can receive
+            # its original exact value, never a guessed or global Cmd-Z.
+            if (not getattr(s,'goal',None) or s.goal.signal!='undo' or b.previous is None
+                    or b.draft_turn==s.input_turn or b.attempted or not b.verified):
+                return 'Stopped. No authorized verified draft edit to undo.'
+            if (not focused() or chat_editor.value(ax,b.field)!=b.draft
+                    or ax.AXUIElementIsAttributeSettable(b.field,'AXValue',None)!=(0,True)
+                    or not focused() or chat_editor.value(ax,b.field)!=b.draft or not current()):
+                return blocked(last_error or 'prior_draft_changed')
+            # Consume before dispatch. Even an exception cannot repeat this write.
+            original,b.previous=b.previous,None
+            b.turn=b.draft_turn=s.input_turn
+            b.send_turn=None
+            b.verified=False
+            self.pending_turn=s.input_turn
+            s.log('input.sending',kind=kind,target='native_editor')
+            if ax.AXUIElementSetAttributeValue(b.field,'AXValue',original):
+                return blocked('write_uncertain')
+            s.log('input.sent',kind=kind,chars=len(original))
+            for i in range(5):
+                if i and cancel.wait(.035):break
+                if not focused():break
+                if chat_editor.value(ax,b.field)==original and current():
+                    b.draft=original
+                    b.corrected=b.restored=b.verified=True
+                    self.pending_turn=None
+                    self.failures-=1
+                    s.goal.repair=False
+                    return 'Verified exact prior draft restored. No message was sent.'
+            return blocked(last_error or 'draft_mismatch')
         if b.turn!=s.input_turn:return blocked('inactive_thread')
         if not focused():return blocked(last_error)
         if kind=='chat_draft':
@@ -378,9 +445,14 @@ class Chat:
             if b.attempted or message_key(b.name,args['text']) in self.unconfirmed_messages:
                 return blocked('send_locked')
             if self.review_turn==s.input_turn:return blocked('review_locked')
+            # Only correct a verified draft in its checked, still-active goal.
+            # A conflict with user text retains the existing approval boundary.
+            repair = (b.verified and not b.corrected and not b.attempted and
+                      (b.draft_turn==s.input_turn or getattr(s,'goal',None) and s.goal.signal in ('followup','reaffirm'))
+                      and spelling_change(b.draft,args['text']))
             if b.draft:
                 if not b.verified:return blocked('write_uncertain')
-                if b.draft_turn==s.input_turn and not direct:return blocked('draft_locked')
+                if b.draft_turn==s.input_turn and not direct and not repair:return blocked('draft_locked')
                 if b.draft==args['text']:
                     if chat_editor.editor_text(ax,b,b.draft)!=b.draft or not focused():
                         return blocked('prior_draft_changed')
@@ -390,6 +462,7 @@ class Chat:
                     return 'Verified exact draft already present. No rewrite. Not sent. Inspect before chat_send.'
                 s.log('chat.draft',state='distinct',generation=s.generation)
             existing,state=chat_editor.read_editor(ax,b.field)
+            if repair and existing!=b.draft:return blocked('prior_draft_changed')
             if b.empty_only and existing!='':return blocked('replacement_changed')
             codex=chat_editor.codex(d,w.pid)
             # An exact previous draft at offset zero is still real content.
@@ -415,7 +488,7 @@ class Chat:
                 # Never select, delete, or set AXValue when AX exposes a possible suggestion.
                 key='AXSelectedText' if ax.AXUIElementIsAttributeSettable(b.field,'AXSelectedText',None)==(0,True) else None
             elif existing:
-                if direct:
+                if direct or repair:
                     s.log('chat.draft',state='model_edit',generation=s.generation)
                 else:
                     if not s.approve or len(existing)>4096:return blocked('existing_draft')
@@ -448,6 +521,7 @@ class Chat:
             if not existing and attribute(ax,b.field,'AXSelectedText') not in (None,''):
                 return blocked('replacement_changed')
             if not focused():return blocked(last_error)
+            candidate.corrected=bool(repair)
             candidate.draft=args['text']
             candidate.draft_turn=b.turn
             b=self.bound=candidate
@@ -460,17 +534,50 @@ class Chat:
                         else chat_editor.targeted_text(s,b,focused,cancel,existing,insert_only))
                 if reason:return blocked(last_error or reason)
             s.log('input.sent',kind=kind,chars=len(b.draft))
-            for i in range(5):
-                if i and cancel.wait(.035):break
-                if not focused():break
-                if chat_editor.editor_text(ax,b,b.draft)==b.draft and current():
-                    self.failures-=1
-                    b.verified=True
-                    b.send_turn=b.turn
-                    self.pending_turn=None
-                    s.log('chat.draft',state='verified',generation=s.generation)
-                    return 'Verified exact draft in the same thread. Not sent. Inspect before chat_send.'
-            return blocked(last_error or 'draft_mismatch')
+            def readback():
+                for i in range(5):
+                    if i and cancel.wait(.035):return None
+                    if not focused():return None
+                    actual=chat_editor.editor_text(ax,b,b.draft)
+                    if actual==b.draft and current():return True
+                    if actual!=existing:return None  # partial, missing or external edit
+                return False
+
+            verified=readback()
+            recovered=False
+            if (verified is False and key=='AXValue' and existing and
+                    (repair or direct) and focused() and chat_editor.value(ax,b.field)==existing and
+                    all(ax.AXUIElementIsAttributeSettable(b.field,k,None)==(0,True)
+                        for k in ('AXSelectedTextRange','AXSelectedText'))):
+                # AXValue can acknowledge a write without changing the document.
+                # Replace only the exact unchanged selection, once. Never append,
+                # retry a keystroke, clear the editor or fall back to Return.
+                s.log('draft.recovery',generation=s.generation)
+                s.report('progress','The edit did not land. Rechecking the draft…')
+                span=ax.AXValueCreate(ax.kAXValueCFRangeType,(0,len(existing.encode('utf-16-le'))//2))
+                if (not focused() or chat_editor.value(ax,b.field)!=existing or
+                        ax.AXUIElementSetAttributeValue(b.field,'AXSelectedTextRange',span)):
+                    return blocked(last_error or 'replacement_changed')
+                if (not focused() or chat_editor.value(ax,b.field)!=existing or
+                        attribute(ax,b.field,'AXSelectedText')!=existing or not current()):
+                    return blocked(last_error or 'replacement_changed')
+                s.log('input.sending',kind=kind,target=writer)
+                if ax.AXUIElementSetAttributeValue(b.field,'AXSelectedText',b.draft):
+                    return blocked('write_uncertain')
+                s.log('input.sent',kind=kind,chars=len(b.draft))
+                verified=readback()
+                recovered=True
+            if not verified:return blocked(last_error or 'draft_mismatch')
+            self.failures-=1
+            b.verified=True
+            if not insert_only:
+                b.previous=existing
+            b.send_turn=None if repair else b.turn
+            self.pending_turn=None
+            if getattr(s,'goal',None):s.goal.repair=False
+            s.log('chat.draft',state='verified',generation=s.generation)
+            if recovered:return 'Verified corrected draft after the first edit did not land. Not sent.'
+            return 'Verified exact draft in the same thread. Not sent. Inspect before chat_send.'
         if b.attempted or not b.draft or not b.verified or b.send_turn!=s.input_turn:
             return blocked('send_locked')
         button=send_button(d,w,win,b.field,valid)
