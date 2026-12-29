@@ -1,10 +1,14 @@
 # GlidePilot Build 112 for macOS
 
-> [Download public build 110 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/GlidePilot-110-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 112 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-112/GlidePilot-112-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
-[Quick Command](#quick-command-in-mac-build-112) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-110) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/SHA256SUMS.txt)
+[Quick Command](#quick-command-in-mac-build-112) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-112) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-112/SHA256SUMS.txt)
 
 ## Public questions in build 112
+
+[Try a spoken search](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Check costs](https://glidepilot.tommygunstudio.com/costs.html) · [Troubleshoot a lookup](https://glidepilot.tommygunstudio.com/troubleshooting.html#web-search)
+
+Try a public topic first. Keep account details and private information out of the question. Search does not pause Live sharing. During Live, OpenAI still receives microphone audio, all active displays and enabled context. With mixed mode, delegated tasks can also share recent speech, screenshots and context with Claude.
 
 With or without Mac control, a release-date question, a product-name correction and a short version follow-up can stay in public search. For example, “Search the web for the release date of Python 3.13”, “I meant Python” and “How about 3.12?” should leave your browser alone. You can still explicitly ask GlidePilot to open a page.
 
