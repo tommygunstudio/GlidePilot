@@ -26,7 +26,7 @@ VOICE = (
     'A visible correction replaces the old mark. For a personal follow-up check already visible details '
     'without navigation. Ask for sign-in only if required. Do not use public findings as personal evidence. ')
 RESEARCH = (
-    ' Public web research is available without Mac control. Delegate current public questions, announcements, '
+    ' Delegate public product features, compatibility, current questions, announcements, '
     'online research and web searches promptly, even in view-only mode. Keep a short product name, '
     'version correction or follow-up with the previous public question. Listen for software names '
     'and dotted versions. Delegate corrections even if the earlier reply is still playing. '
@@ -114,6 +114,34 @@ def unsafe(text):
             re.search(r'[@/\\=<>]|https?:|www\.|\bsk[-_ ]|\d{5,}|[a-zA-Z0-9_-]{32,}|\b(?:\d[ .-]?){7}', text, re.I))
 
 
+# Build capability lookups from public vocabulary only. Never forward a
+# trailing reference to a private thread, even if it is in the same caption.
+PRODUCTS = {**search_speech.NAMES, 't3 code':'T3 Code','t 3 code':'T3 Code',
+            't three code':'T3 Code','claude code':'Claude Code','vs code':'VS Code',
+            'visual studio code':'Visual Studio Code','outlook':'Outlook'}
+PRODUCT = '('+'|'.join(map(re.escape, sorted(PRODUCTS,key=len,reverse=True)))+')'
+
+
+def capability(words):
+    if re.search(r'\b(?:dont|do not|never|without|offline|instead|no search|no web|only locally)\b',words):
+        return
+    words = re.sub(r'^(?:(?:okay|ok|so|but|and|now|please|tell me) )*','',words)
+    head = re.split(r'\b(?:ive got|i have|i can see|im looking at) (?:it|that|this) open\b',words,1)[0].strip()
+    feature = re.fullmatch(r'(?:what makes '+PRODUCT+r' (?:special|different|unique)|'
+                           r'what can '+PRODUCT+r' do|what (?:is|are) (?:the )?features of '+PRODUCT+r')',head)
+    if feature:
+        product = PRODUCTS[next(v for v in feature.groups() if v)]
+        return f'What are the distinctive features of {product}?'
+    together = re.fullmatch(r'(?:in )?(?:'+PRODUCT+r' )?can '+PRODUCT+r' and '+PRODUCT+
+                            r' (?:work|run) together(?: (?:in|with|on) '+PRODUCT+r')?',head)
+    if together:
+        before,a,b,after = together.groups()
+        if before and after:
+            return
+        where = ' in '+PRODUCTS[before or after] if before or after else ''
+        return f'Can {PRODUCTS[a]} and {PRODUCTS[b]} work together{where}?'
+
+
 class Topic:
     """Keep only the user's recent public question, separate from all worker and screen data."""
     def __init__(self):
@@ -183,6 +211,9 @@ class Topic:
             return 'sequence',''
         if self.saved and PERSONAL_FOLLOW.search(words):
             return 'personal', ''
+        question = capability(words)
+        if question:
+            return 'public',question
         if ACTION.search(words):
             return '', ''
         if self.saved:

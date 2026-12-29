@@ -13,9 +13,8 @@ READ_ONLY = {*annotations.KINDS,'observe','magnify','inspect_controls','session_
              'recording_status','file_info','file_find','file_list','file_wait_download'}
 
 SHARED = (
-    'Check installed apps and source. Never restart a missing download. Check dialogs once. '
-    'Verify setup beyond launch. Ask separately for access, account, terms and publishing. '
-    'Select only missing items. Verify each. '
+    'Handle routine steps yourself. Use the requested app or its web version. Prefer open_app to Dock clicks. '
+    'Verify setup beyond launch. Select missing items only. Respect account and access choices. '
     ' Quietly pursue the verified goal. Speak for results, blockers or decisions. Join paused speech. '
     'Keep constraints through complaints, follow-ups and interruptions. "Make it so", "I meant what I said" '
     'and "don’t stop" reaffirm. "Why not?" asks why. Clarify ambiguous "no". Honor stop, cancel, pause, '
@@ -29,7 +28,7 @@ VOICE = (
     'For “undo that” after a draft edit delegate chat_undo. '
     'Pass the goal, limits, progress and latest correction to each fresh delegation. '
     'A short answer like "in Codex" resolves the destination of the previous request. '
-    'Include that request and the answer together. Do not announce action before evidence. '
+    'Combine them. Delegate before speaking. Wait silently for a result or real blocker. '
     'When a worker reports pending work, say it is pending. Before announcing success get one fresh '
     'read-only observation of the final state and cite the visible result. A user question, time elapsed '
     'or an earlier action is not proof. If uncertain say so. Never resubmit or repeatedly poll. '
@@ -97,7 +96,9 @@ def cue(text):
         return 'question'
     if t in ('no', 'no no', 'no no no'):
         return 'clarify'
-    if re.match(r'^(?:and|then|also|with|into|to|actually|instead|i meant)\b', t):
+    if re.match(r'^(?:(?:okay|ok|well|yeah|but) )*(?:and|then|also|with|into|to|actually|instead|i meant|'
+                r'for|in|on|using|via|not (?:for|in|on)|you can|you (?:didnt|havent|were supposed to)|'
+                r'thats (?:what|where)|its (?:open|there|ready)|it is (?:open|there|ready))\b', t):
         return 'followup'
     return 'unknown'
 
@@ -155,8 +156,15 @@ class Goal:
         self.question = None
         if not text.rstrip().endswith('?'):
             return
-        words = plain(text)
-        if re.search(r'\bor\b|\b(?:send|delete|publish|share|install|allow|pay|purchase|grant)\b', words):
+        # Only the final question is being answered, not its preamble.
+        question = re.split(r'(?<=[.!?])\s+|\n+', text.strip())[-1]
+        words = plain(question)
+        if (re.match(r'^(?:shall i|should i|do you want me to|would you like me to|can i) send .+', words)
+                and not re.search(r'\b(?:or|and then|also|delete|publish|buy|pay|grant)\b',words)
+                and text.count('?') == 1 and len(question)<=360):
+            self.question = ('send', self.stamp(view), time.monotonic())
+            self.proposal = question
+        elif re.search(r'\bor\b|\b(?:send|delete|publish|share|install|allow|pay|purchase|grant)\b', words):
             self.question = ('decision', self.stamp(view), time.monotonic())
         elif re.search(r'\b(?:should i|shall i|want me to|can i) select (?:all )?(?:three|3)(?: (?:of them|folders|projects|as projects))*$',words):
             self.question = ('select', self.stamp(view), time.monotonic())
@@ -164,6 +172,7 @@ class Goal:
     def response(self, text):
         words = re.sub(r'^(?:hey )?(?:glide ?pilot|computer) ', '', plain(text))
         yes = words in ('yes','yes please','okay','ok','yeah','sure','go ahead','continue','proceed','do it')
+        self.accepted = None
         self.selection = None
         self.ambiguous = False
         self.setting_reply = None
@@ -175,7 +184,13 @@ class Goal:
                 self.setting_reply=stamp
         if yes and self.question:
             choice, stamp, when = self.question
-            if choice == 'select' and stamp and time.monotonic()-when <= 45:
+            if (choice == 'send' and stamp and time.monotonic()-when <= 45
+                    and words not in ('continue','okay','ok')):
+                # Preserve the actual proposal for the model. This reply never
+                # creates a send receipt or substitutes for a verified draft.
+                self.accepted = stamp
+                self.signal = 'followup'
+            elif choice == 'select' and stamp and time.monotonic()-when <= 45:
                 self.selection = stamp
                 self.signal = 'followup'
             else:
@@ -229,6 +244,8 @@ class Goal:
         self.selection = None
         self.ambiguous = False
         self.question = None
+        self.accepted = None
+        self.proposal = ''
         self.points = set()
         self.patch = None
         self.selection_sent = False
@@ -335,6 +352,9 @@ class Goal:
             return hint
         if self.ambiguous:
             hint += ' Ambiguous choice. Ask which option. No permission to act.'
+        if self.accepted:
+            hint += (' The user answered yes to this single proposal: '+json.dumps(self.proposal)
+                     +'. Verify the exact requested recipient and content. No other action is approved.')
         if self.selection:
             hint += ' Confirmed selection of the same three items only. Inspect the list and verify each selection.'
         if self.review:

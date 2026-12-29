@@ -1,6 +1,10 @@
-# GlidePilot Build 113 for macOS
+# GlidePilot Build 114 for macOS
 
-Build 113 is a local test build. The public download below is build 112.
+Build 114 is a local test build. The public download below is build 112.
+
+- Say “Okay, it’s open” and continue with “Check in the settings.” A rejected click that never reached the Mac no longer stops the next command. GlidePilot still checks the outcome of an interrupted write before repeating it.
+- Refine an app request with the account or browser you want. A clear yes can answer a single send proposal in the same window. An either-or question still needs a choice.
+- Ask what makes T3 Code special or whether two supported coding tools work together. Public search receives a product question without the surrounding thread details.
 
 - Interrupted input stays protected when you ask for status or correct a request. The worker checks the screen before continuing.
 - During a browser transfer, GlidePilot watches file metadata locally. An identified partial transfer can use up to 60 seconds of bounded observation outside Claude’s 90 seconds of active work. Session and action limits still apply. If the window changes, return to the original window to continue.

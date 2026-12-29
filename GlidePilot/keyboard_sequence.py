@@ -81,29 +81,29 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
     d=s.driver
     generation=s.generation
     if not s.visual or not valid() or not d.input_allowed() or getattr(d,'target_only',False):
-        return 'No action authorized.'
+        return visual_loop.NotDispatched('No action authorized.')
     frame=foreground_frame(d,s.did)
     if not frame or not frame.window_id:
-        return 'Focus changed. A front window is required.'
+        return visual_loop.NotDispatched('Focus changed. A front window is required.')
     anchor=(frame.target_pid,(frame.window_id,frame.window_bounds))
     named=args['app']!='Frontmost'
     if named:
         w=controls.windows.resolve(args['app'],matches)
         if not w or (w.pid,(w.wid,w.box))!=anchor:
-            return 'Focus changed. Use the visible front window reference.'
+            return visual_loop.NotDispatched('Focus changed. Use the visible front window reference.')
     def current():
         return (valid() and generation==s.generation and d.input_allowed() and
                 d.input_allowed(frame.target_pid) and foreground_frame(d,s.did)==frame)
     if bound_window is not None and bound_window!=anchor:
-        return 'Focus changed. No keys sent.'
+        return visual_loop.NotDispatched('Focus changed. No keys sent.')
     if bound_window is None and s.view is None and named and current():
         # Only bind a named, unique, foreground target. Never use streamed
         # video or an earlier delegation as the basis for a pointer event.
         view=visual_loop.snapshot(s,args,generation)
-        if not current() or view.keyboard!=anchor:return 'Focus changed. No keys sent.'
+        if not current() or view.keyboard!=anchor:return visual_loop.NotDispatched('Focus changed. No keys sent.')
         s.view=view
     if bound_window is None and (not s.view or s.view.generation!=generation or s.view.keyboard!=anchor):
-        return 'No recent display frame. Inspect the front window first.'
+        return visual_loop.NotDispatched('No recent display frame. Inspect the front window first.')
     # Calculator has no editable field. Use its PID-bound keypad only for
     # the exact clear, arithmetic, evaluate operation the model requested.
     steps=args['steps']
@@ -114,7 +114,7 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
         from direct_actions import expression
         value=steps[1]['text']
         if value and expression(value)==value and is_calculator(d,frame.target_pid):
-            if not current():return 'Focus changed. No keys sent.'
+            if not current():return visual_loop.NotDispatched('Focus changed. No keys sent.')
             try:
                 calculate(d,frame,value,current)
             except Exception as exc:
@@ -124,20 +124,23 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
             return 'Delivered Calculator keypad sequence. Verify the displayed result.'
     field=None
     for i,step in enumerate(args['steps']):
-        def interrupted(reason):
-            return f'Stopped. {i} keyboard steps delivered. {reason} Check the result before continuing.'
-        if not current():return interrupted('Window changed or cancelled.')
+        def interrupted(reason, *, preflight=False):
+            message = f'Stopped. {i} keyboard steps delivered. {reason} Check the result before continuing.'
+            if not i and (preflight or isinstance(reason,visual_loop.NotDispatched)):
+                return visual_loop.NotDispatched(message)
+            return message
+        if not current():return interrupted('Window changed or cancelled.',preflight=True)
         typing=step['kind']=='type'
         advancing=args.get('advance',False)
         submitting=(args['submit'] or advancing) and i==len(args['steps'])-1
         final_key='Tab' if advancing else 'Return'
         if typing:
             field=ready_field(s,frame.target_pid,current,cancel)
-            if field is None:return interrupted('No verified editable field. No text sent.')
+            if field is None:return interrupted('No verified editable field. No text sent.',preflight=True)
             # Only the local MCP adapter can add this precondition. Check
             # before the first chunk, then keep checking the field identity.
             if 'expected' in args and field_value(d,field)!=args['expected']:
-                return interrupted('Field contents changed. No text sent.')
+                return interrupted('Field contents changed. No text sent.',preflight=True)
         if submitting:
             expected=args['steps'][i-1]['text']
             # Some AX providers publish the edited value a few frames late.

@@ -1702,6 +1702,19 @@ class DesktopSource:
                                      'The download window lost focus or access. Do not change apps. Wait for the user.')
                     self.report('progress','Return to the download window to continue')
                     return
+                if effect and self.goal.accepted:
+                    # Consume once, on the original foreground content. Never
+                    # give an old yes to a different chat or a new proposal.
+                    same = (self.goal.question and self.goal.question[0]=='send'
+                            and time.monotonic()-self.goal.question[2]<=45
+                            and self.goal.stamp(self.view)==self.goal.accepted)
+                    self.goal.accepted=None
+                    self.goal.question=None
+                    if not same:
+                        self.goal.ambiguous=True
+                        self.return_tool(c,item['call_id'],seq,'blocked',
+                                         'The proposed target changed. Check the destination before sending.')
+                        return
                 if effect and self.goal.setting_reply:
                     if (not self.goal.question or time.monotonic()-self.goal.question[2]>45 or
                             self.goal.stamp(self.view)!=self.goal.setting_reply or
@@ -1906,7 +1919,7 @@ class DesktopSource:
                             else:
                                 result=await asyncio.to_thread(self.controls.run,args,cancel,c.deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
-                            if reserve and current() and not uncertain:
+                            if reserve and (isinstance(result,visual.NotDispatched) or (current() and not uncertain)):
                                 self.goal.unresolved=False
                                 self.goal.attempt=None
                         finally:

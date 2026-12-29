@@ -154,7 +154,7 @@ class Attention:
                           'click press tap double right select open close find search choose read scroll '
                           'copy paste type write edit change move drag undo redo check look start resume '
                           'continue cancel pause mute end keep leave repeat try switch toggle enable disable '
-                          'use make tell give take compare describe summarize summarise').split())
+                          'use make tell give take compare describe summarize summarise get bring grab').split())
     COMMON = frozenset(('please can could would will should do did how what where why when were'
                         ' yes no now you i just then also and or okay ok right yeah actually so'
                         ' instead first next wait stop dont never not lets hey hi hello sorry thanks'
@@ -167,12 +167,16 @@ class Attention:
         r'(?:he|she|they) (?:just )?(?:said|says|asked|told me)|i told (?:him|her|them) to)\b|'
         r'^(?:(?:hey|hi|hello|okay|thanks|sorry) )?(?:honey|sweetheart|darling|babe|love|mum|mom|dad|kids|guys|team|everybody|siri|alexa)\b|'
         r'^(?:(?:hi|hey|hello|ok|okay) )?(?:(?:can|could|will|would) you (?:please )?)?(?:pass (?:me |the )|'
-        r'(?:get|grab|bring) (?:me |us |that\b)|come (?:here|over)|pick (?:me|us) up|'
+        r'(?:get|grab|bring) (?:that\b|(?:me|us) (?:the |a |some )?(?:salt|water|coffee|food|drink|keys))|'
+        r'come (?:here|over)|pick (?:me|us) up|'
         r'(?:close|shut|open) the (?:door|fridge)|what (?:do|would) you (?:want|like) for |'
         r'are you (?:coming|hungry|ready to leave)|ill (?:be right back|call you|see you)|'
         r'who are you talking to|did you (?:eat|feed|pick up)|how was your day)\b')
     RETURN = re.compile(r'^(?:(?:ok|okay|please|now|actually|can you|could you|would you) )*'
-                        r'(?:search (?:the web|online)|(?:point to|circle|highlight|annotate|draw an arrow to) '
+                        r'(?:(?:check|look|open|show|go to) (?:in )?(?:the )?(?:system settings|settings|preferences)|'
+                        r'(?:clear|remove) (?:the |my )?(?:circle|arrow|annotations?|overlay)|'
+                        r'(?:open|launch|switch to) (?!it\b|that\b|this\b|the\b|my\b|your\b)\w{3,}|'
+                        r'search (?:the web|online)|(?:point to|circle|highlight|annotate|draw an arrow to) '
                         r'(?:the |my |this |that )?(?:button|screen|icon|search|menu|field|window)|'
                         r'(?:what|whats|what is) (?:is )?on (?:my |the )?screen|'
                         r'(?:resume|continue) (?:the |my )?(?:task|walkthrough|review))\b')
@@ -203,7 +207,12 @@ class Attention:
         other=(greeting and greeting[1] not in self.COMMON and
                (greeting.end()<len(words) or
                 not any(word.startswith(greeting[1]) for word in self.COMMON)))
-        aside=self.SIDE.search(words) or (name and name[1] not in self.COMMON) or other
+        # An arbitrary word before a command is not a person's name.
+        # Require direct address punctuation or a greeting. Streaming
+        # transcripts often contain contractions like "okay, it's open".
+        named = (name and name[1] not in self.COMMON and
+                 re.search(r'(?<![\w’\x27])'+re.escape(name[1])+r'\s*[,!:]', self.burst, re.I))
+        aside=self.SIDE.search(words) or named or other
         if not safety and re.search(r'\b(?:not talking to you|wasnt (?:for|talking to) you|talking to someone else)\b',words):
             self.quiet=True
             return None
