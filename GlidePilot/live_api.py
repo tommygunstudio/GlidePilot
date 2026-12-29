@@ -114,6 +114,7 @@ class Call:
         self.source,self.stop,self.report,self.limit=source,stop,report,limit
         self.log=recorder(report)
         self.chars={'input':0,'output':0}
+        self.search_key = ''
         self.voice_end=VoiceEnd() if getattr(source,'voice_end_enabled',False) is True else None
         self.last_who=None
         self.caption=''
@@ -368,6 +369,8 @@ class Call:
                         if halt:
                             self.pending_turn=None
                             self.status_followup=False
+                    if getattr(self.source,'research',None):
+                        self.source.research.topic.hear(self.source.input_turn,delta,now)
                     if self.router:self.router.heard(self.source.input_turn,delta,now,halt)
                     route=getattr(self.source,'quick',None)
                     if route is not None:route.heard(e.get('event_id'),self.source.input_turn,halt,delta)
@@ -492,6 +495,8 @@ class Call:
     async def negotiate(self,offer,key,sdp):
         import action_models
         session=self.source.session()
+        if getattr(self.source,'research',None) and not self.source.claude_model:
+            self.search_key=key
         options=session.get('delegation',{}).get('responses',{})
         if not action_models.host.WINDOWS and isinstance(getattr(self.source,'spend_alert',None),bool):
             self.estimate=Estimate(self.log,self.source.spend_alert)
@@ -634,6 +639,7 @@ class Call:
                 await asyncio.sleep(.04)
         finally:
             self.stop.set()
+            self.search_key = ''
             ended_at=time.monotonic()
             if self.active_since is not None and not self.claude:self.report_clock(ended_at)
             tasks=list(self.work)

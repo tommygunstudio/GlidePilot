@@ -1287,6 +1287,7 @@ class StreamPanel:
                 return
         if self.proactive:self.proactive.alerts.suspend()
         self.stop=threading.Event()
+        self.latest_finding=None
         self.command=command
         self.quick_done_until=0
         self.activity=None
@@ -1311,6 +1312,9 @@ class StreamPanel:
                     source_type=CommandSource
                 self.source=source_type(driver,did,mic,actions,report,self.stop)
                 self.source.goals_only=goals_only
+                if not (host.WINDOWS or goals_only or local):
+                    import public_lookup
+                    self.source.research=public_lookup.Research(not local_flags.enabled(public_lookup.DISABLED))
                 if not local:
                     if self.provider:
                         self.source.live_language=self.provider.language
@@ -1412,6 +1416,10 @@ class StreamPanel:
             if k=='goal_receipt':
                 self.action.configure(text=v[:142],fg=MINT)
                 self.answer.configure(text=v[:280])
+            if k=='research' and self.stop and not self.stop.is_set():
+                self.latest_finding=v
+                self.action.configure(text=('Sources in the GlidePilot menu' if v.sources else v.text[:142]),
+                                      fg=MINT if v.sources else WARN)
             if k=='annotation':self.p.overlay.apply(v)
             if k=='typing_result':
                 token,message=v

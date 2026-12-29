@@ -231,6 +231,9 @@ class CommandSource(DesktopSource):
         if self.context_scope and quick_context.window(self.driver) != self.context_scope[0]:
             self.previous = []
             self.context_scope = None
+        if self.research and self.previous and self.previous[-1].get('_public'):
+            self.research.topic.remember(self.previous[-1]['_public'])
+            self.research.topic.saved_at=time.monotonic()
         context = quick_context.hints(self.point, self.previous)
         worker = self.claude_options or options.get('delegation', {}).get('responses')
         if worker:
@@ -556,6 +559,8 @@ class CommandSource(DesktopSource):
                     ref = self.ink_ref or quick_context.reference(c.transcripts['input'], self.point, self.previous)
                     self.turn = quick_context.summary(c.transcripts, self.effects,
                                                        getattr(self.record, 'secret', ''), ref)
+                    if self.turn and self.research and self.research.last and self.research.topic.saved:
+                        self.turn['_public']=self.research.topic.saved
                     if self.turn and ref:
                         patch = self.patch if ref is self.ink_ref or ref is self.point else self.previous[-1].get('_patch')
                         if patch:

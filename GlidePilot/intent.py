@@ -51,7 +51,7 @@ def complaint(value):
         r"(?:still|same) (?:a |the )?(?:typo|wrong|misspelt|misspelled|unchanged|incorrect)|"
         r"(?:typo|mistake|error) (?:is )?still|nothing changed|that didnt work|"
         r"(?:you made|you left|theres|there is) (?:a |another )?(?:typo|spelling error)|"
-        r"you (?:misspelled|misspelt)|it still says|"
+        r"you (?:misspelled|misspelt|missed (?:one|another|it))|it still says|"
         r"(?:fix|correct) (?:that|it|the typo)|why didnt you)\b", t))
 
 
@@ -61,7 +61,7 @@ DISCONNECT = re.compile(
     r'glidepilot|glide pilot|can you|could you|would you|just|you can|you may|go ahead and) )*'
     r'(?:(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
     r'(?:stop|end|finish) (?:the |this )?(?:live )?session)(?: and '+MIC+r')?|'
-    r'stop listening|(?:end and )?'+MIC+r')'
+    r'stop listening|and mute|(?:end and )?'+MIC+r')'
     r'(?: now| please| thanks| thank you)*')
 
 

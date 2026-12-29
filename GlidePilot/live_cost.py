@@ -118,6 +118,25 @@ class Estimate:
         self.claude_units = (self.claude_units or 0) + units
         self.log('cost.usage', provider='anthropic', target=model.split('-')[1], worker=worker, **info)
 
+    def search(self, model, body):
+        # One cent per native search plus reported model tokens, in each provider's units.
+        usage=body.get('usage',{})
+        try:
+            if model in (OPUS, SONNET, HAIKU):
+                fee,info=claude_price(model,usage)
+                searches=count(usage['server_tool_use']['web_search_requests'])
+                self.claude_units=(self.claude_units or 0)+fee+searches*1_000_000
+            else:
+                fee,info=price(model,usage)
+                searches=sum(row['type']=='web_search_call' for row in body['output'])
+                self.units+=fee+searches*200_000
+                self.partial |= info['partial']
+            self.log('research.usage',count=searches,target=model.split('-')[1] if model!=TERRA else 'terra',
+                     input_tokens=info['input_tokens'],output_tokens=info['output_tokens'])
+        except (ValueError,KeyError,TypeError,AttributeError):
+            self.partial=True
+            self.log('cost.missing')
+
     def stats(self, seconds):
         # Round only the combined total. No stopping or changing the time limit.
         amount = self.units * 60 + seconds * VIDEO_CENTS_PER_MINUTE * 200_000

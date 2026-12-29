@@ -56,6 +56,8 @@ class ActionPanel:
         self.anthropic_field.button.place(x=PAD+182, y=104)
         label(p, 'Test sends one generated image only.', 12, MUTED).place(x=PAD, y=149)
         self.info = label(self.frame, '', 12, LIGHT, wraplength=INNER)
+        self.web = Button(self.frame, 'Public web search', self.toggle_web, INNER, 32, tail='switch')
+        self.web.place(x=PAD, y=458)
         self.language = live_language.load()
         label(self.frame, 'Live language', 13, LIGHT, True).place(x=PAD, y=497, height=38)
         self.language_button = Button(self.frame, self.language, self.language_menu, INNER-120, 38, tail='down')
@@ -67,6 +69,16 @@ class ActionPanel:
             label(self.only, title, 13, LIGHT, bg=PANEL).place(x=14, y=14+42*i)
             label(self.only, model, 13, MINT, True, bg=PANEL).place(x=INNER-14, y=14+42*i, anchor='ne')
         self.refresh()
+
+    def toggle_web(self):
+        import local_flags, public_lookup
+        if self.panel.stop is not None:
+            return
+        try:
+            local_flags.save(public_lookup.DISABLED, not local_flags.enabled(public_lookup.DISABLED))
+        except OSError:
+            self.panel.notice_text('Could not change public search.',True)
+        self.show_info()
 
     def language_menu(self):
         if self.panel.stop is not None:
@@ -167,7 +179,7 @@ class ActionPanel:
         else:
             self.details.place_forget()
             self.only.place(x=PAD, y=226, width=INNER, height=128)
-        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=94 if self.claude else 120)
+        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=60 if self.claude else 90)
         for button in (*self.choices.values(), *panel.model_buttons.values()):
             button.destroy()
         panel.model_buttons.clear()
@@ -192,11 +204,13 @@ class ActionPanel:
         self.paint()
 
     def show_info(self):
+        import local_flags, public_lookup
+        self.web.effect(on=not local_flags.enabled(public_lookup.DISABLED))
         self.info.configure(fg=LIGHT, text=(
-            'OpenAI handles speech and video. For actions and drawings, Anthropic gets screenshots, recent speech, '
-            'tool results, preferences and enabled task context. Separate billing. No automatic fallback.' if self.claude else
-            'Only OpenAI receives Live requests. Nothing is sent to Anthropic in this mode. '
-            'Choose OpenAI + Claude to use Claude for drawings and desktop actions while OpenAI handles speech and video.'))
+            'OpenAI Live. Claude gets screenshots, speech text and enabled context. ' if self.claude else
+            'Only OpenAI receives Live speech, displays and enabled context. ') +
+            'Public queries go to '+('Claude' if self.claude else 'OpenAI Terra')+
+            ' · 1¢ per search plus tokens, up to two per request.')
 
     def paint(self):
         self.panel.intelligence_label.configure(text='Claude' if self.claude else 'Control AI')
