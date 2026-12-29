@@ -1,8 +1,8 @@
 # GlidePilot Build 110 for macOS
 
-> [Download build 104 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/GlidePilot-104-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 110 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/GlidePilot-110-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
-[View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-104) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-104/SHA256SUMS.txt)
+[Quick Command](#quick-command-in-mac-build-110) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-110) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-110/SHA256SUMS.txt)
 
 ## Long thread reviews
 
