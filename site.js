@@ -27,6 +27,7 @@ popup.onclose=()=>{film.pause();film.removeAttribute('src');film.replaceChildren
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 $('#close').onclick=()=>popup.close();
 const guideTerms={
+ voice:'quick command shortcut control option space follow up pointer circle arrow live stop end mute disconnect thread review scroll draft typo undo',
  'menu-bar':'paper plane overlay settings language mute full app',
  proactive:'proactive mode goals schedule automatic autonomy trigger event shortcut ai brief folder report',
  'voice-goals':'voice goals alert chime speech snooze offline reminders',
