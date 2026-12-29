@@ -1,6 +1,10 @@
 # GlidePilot Build 115 for macOS
 
-Build 115 is a local test build. The public download below is build 112.
+> [Download build 115 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-115/GlidePilot-115-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+
+[Quick Command](#quick-command-in-mac-build-115) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-115) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-115/SHA256SUMS.txt)
+
+## What changed since build 112
 
 - Live refreshes the same window between scrolls, including when it first brings that window forward. A stopped scroll no longer disables subsequent commands. The model can inspect the result and choose its next step. An uncertain operation is checked for a matching repeat in its target window.
 - “Check online” keeps the previous public question. A retry after an unverified lookup changes the search focus. A public question about T3 Code and Claude authentication uses product names and a generic description without credential values. Live can summarize several citations and discuss the term “API key”.
@@ -16,11 +20,7 @@ Build 115 is a local test build. The public download below is build 112.
 - During Live, say “Circle Search” and then “Clear the circle.” Direct requests and follow-ups need no wake word. GlidePilot aims to stay quiet during side conversations. After talking to someone else, a clear screen request can bring it back. You can also say “GlidePilot” or “Computer” once to get its attention. It can misjudge who you’re addressing and cannot verify a speaker’s identity. Microphone audio still goes to OpenAI while sharing. Mute the mic for privacy.
 - Live keeps the OpenAI voice. Ask “Talk me through it” for guidance. Use “Stop” to interrupt work or “End and mute” to disconnect.
 
-> [Download build 112 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-112/GlidePilot-112-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
-
-[Quick Command](#quick-command-in-mac-build-112) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-112) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-112/SHA256SUMS.txt)
-
-## Public questions in build 112
+## Public questions in build 115
 
 [Try a spoken search](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Check costs](https://glidepilot.tommygunstudio.com/costs.html) · [Troubleshoot a lookup](https://glidepilot.tommygunstudio.com/troubleshooting.html#web-search)
 
@@ -62,7 +62,7 @@ GlidePilot silences the reply while checking an end request. The panel confirms 
 
 Run `PYTHONPATH=.:tests python3.12 -m unittest test_thread_review test_follow_through` for offline simulations. The separate `tests/live_thread_acceptance.py` test requires macOS, a configured OpenAI API key in the process environment, and explicit `GP_PAID_REVIEW=yes`. It incurs API charges. It generates a spoken question and 33 synthetic messages, interrupts capture after movement 13 and checks the Live reply transcript against three facts. It uses a simulated display and wheel.
 
-## Quick Command in Mac build 112
+## Quick Command in Mac build 115
 
 Point at a control and ask “What does this do?” or highlight visible text and ask “Explain this.” Try “Circle it instead” on your next tap. GlidePilot uses the pointer at the shortcut, the visible selection and a fresh screen. Keep the intended window in front. The pointer is a reference only. View-only requests cannot enter text or click.
 
@@ -143,7 +143,7 @@ Reminders and folder reports need no AI. Shortcuts run with your privileges and 
 
 ## Menu bar and overlay
 
-Build 112 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+Build 115 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
 
 - **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
 - **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
@@ -546,7 +546,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 112` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 115` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -578,7 +578,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 112 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 115 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
 
