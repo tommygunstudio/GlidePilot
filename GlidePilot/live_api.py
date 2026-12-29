@@ -1,4 +1,4 @@
-"""One full-duplex WebRTC call. The API key is only used for the SDP exchange."""
+"""One full-duplex WebRTC call. Optional research and speech checks reuse the OpenAI key during the call."""
 import asyncio, json, math, time, urllib.request, urllib.error, re
 from diagnostics import Journal, recorder
 from intent import VoiceEnd, boundary, correction
@@ -77,7 +77,12 @@ class Track(MediaStreamTrack):
             else:
                 frame=AudioFrame(format='s16',layout='mono',samples=960)
                 frame.sample_rate=rate=48000
-                frame.planes[0].update(c.source.pcm())
+                pcm=c.source.pcm()
+                frame.planes[0].update(pcm)
+                research=getattr(c.source,'research',None)
+                if research and getattr(research,'clip',None) is not None:
+                    mic=c.source.mic
+                    research.clip.feed(time.monotonic(),pcm,mic.mute_epoch,mic.muted)
             if c.stop.is_set(): raise MediaStreamError
             frame.pts=self.pts
             frame.time_base=Fraction(1,rate)
@@ -495,7 +500,8 @@ class Call:
     async def negotiate(self,offer,key,sdp):
         import action_models
         session=self.source.session()
-        if getattr(self.source,'research',None) and not self.source.claude_model:
+        if getattr(self.source,'research',None) and (
+                not self.source.claude_model or self.source.research.clip is not None):
             self.search_key=key
         options=session.get('delegation',{}).get('responses',{})
         if not action_models.host.WINDOWS and isinstance(getattr(self.source,'spend_alert',None),bool):
@@ -640,6 +646,9 @@ class Call:
         finally:
             self.stop.set()
             self.search_key = ''
+            research=getattr(self.source,'research',None)
+            if research and getattr(research,'clip',None) is not None:
+                research.clip.frames.clear()
             ended_at=time.monotonic()
             if self.active_since is not None and not self.claude:self.report_clock(ended_at)
             tasks=list(self.work)

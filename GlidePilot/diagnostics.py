@@ -121,6 +121,7 @@ EVENTS.update({'reminder.shown','reminder.played','reminder.failed','reminder.sn
 TAGS.update({'project_note','project_lookup','recall_history','goal_check','reaffirm','followup','clarify','continuity'})
 EVENTS.update({'goal.locked','research.start','research.result','research.usage'})
 TAGS.update({'public_lookup','sourced','partial','unverified','unavailable','uncertain','openai','anthropic'})
+EVENTS.update({'research.speech','research.checked','research.speech_failed'})
 EVENTS.add('annotation.shown')
 COUNTERS.update({'mark_width','mark_height','marks','replaced'})
 TAGS.update({'show_circle','show_arrow','show_label','show_drawing','clear_annotations',

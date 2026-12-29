@@ -54,10 +54,13 @@ class ActionPanel:
         self.openai_field.button.place(x=PAD+196, y=56)
         self.anthropic_field = KeyField(self, 'Anthropic', self.key, self.note, 168, 38)
         self.anthropic_field.button.place(x=PAD+182, y=104)
-        label(p, 'Test sends one generated image only.', 12, MUTED).place(x=PAD, y=149)
+        label(p, 'Test sends one generated image only.', 11, MUTED).place(x=PAD, y=144)
         self.info = label(self.frame, '', 12, LIGHT, wraplength=INNER)
         self.web = Button(self.frame, 'Public web search', self.toggle_web, INNER, 32, tail='switch')
-        self.web.place(x=PAD, y=458)
+        self.web.place(x=PAD, y=423)
+        self.speech_check = Button(self.frame, 'AI speech check · OpenAI', self.toggle_speech_check,
+                                   INNER, 32, tail='switch')
+        self.speech_check.place(x=PAD,y=459)
         self.language = live_language.load()
         label(self.frame, 'Live language', 13, LIGHT, True).place(x=PAD, y=497, height=38)
         self.language_button = Button(self.frame, self.language, self.language_menu, INNER-120, 38, tail='down')
@@ -78,6 +81,25 @@ class ActionPanel:
             local_flags.save(public_lookup.DISABLED, not local_flags.enabled(public_lookup.DISABLED))
         except OSError:
             self.panel.notice_text('Could not change public search.',True)
+        self.show_info()
+
+    def toggle_speech_check(self):
+        from tkinter import messagebox
+        import local_flags, search_speech
+        if self.panel.stop is not None:
+            return
+        enable = not local_flags.enabled(search_speech.OPT_IN)
+        if enable and not messagebox.askyesno(
+                'AI speech check',
+                'For public software questions, send up to 12 seconds of already shared audio '
+                'to OpenAI for a second transcription? It costs about $0.0045 per minute of audio. '
+                'GlidePilot keeps no audio file. Requires Public web search.',
+                parent=self.panel.win):
+            return
+        try:
+            local_flags.save(search_speech.OPT_IN, enable)
+        except OSError:
+            self.panel.notice_text('Could not change the AI speech check.',True)
         self.show_info()
 
     def language_menu(self):
@@ -175,11 +197,11 @@ class ActionPanel:
                 button.effect(style='start' if self.claude == bool(i) else 'secondary')
         if self.claude:
             self.only.place_forget()
-            self.details.place(x=0, y=220, width=INNER+2*PAD, height=174)
+            self.details.place(x=0, y=208, width=INNER+2*PAD, height=163)
         else:
             self.details.place_forget()
             self.only.place(x=PAD, y=226, width=INNER, height=128)
-        self.info.place(x=PAD, y=396 if self.claude else 365, width=INNER, height=60 if self.claude else 90)
+        self.info.place(x=PAD, y=371 if self.claude else 356, width=INNER, height=51 if self.claude else 66)
         for button in (*self.choices.values(), *panel.model_buttons.values()):
             button.destroy()
         panel.model_buttons.clear()
@@ -204,13 +226,13 @@ class ActionPanel:
         self.paint()
 
     def show_info(self):
-        import local_flags, public_lookup
+        import local_flags, public_lookup, search_speech
         self.web.effect(on=not local_flags.enabled(public_lookup.DISABLED))
+        self.speech_check.effect(on=local_flags.enabled(search_speech.OPT_IN))
         self.info.configure(fg=LIGHT, text=(
-            'OpenAI Live. Claude gets screenshots, speech text and enabled context. ' if self.claude else
-            'Only OpenAI receives Live speech, displays and enabled context. ') +
-            'Public queries go to '+('Claude' if self.claude else 'OpenAI Terra')+
-            ' · 1¢ per search plus tokens, up to two per request.')
+            'Claude gets screenshots, speech text and context. ' if self.claude else
+            'Only OpenAI receives speech, screens and context. ') +
+            ('Claude' if self.claude else 'Terra')+' search · 1¢ each plus tokens, up to two.')
 
     def paint(self):
         self.panel.intelligence_label.configure(text='Claude' if self.claude else 'Control AI')

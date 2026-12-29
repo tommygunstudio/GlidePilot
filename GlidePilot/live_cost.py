@@ -118,6 +118,10 @@ class Estimate:
         self.claude_units = (self.claude_units or 0) + units
         self.log('cost.usage', provider='anthropic', target=model.split('-')[1], worker=worker, **info)
 
+    def speech_check(self, duration_ms):
+        # GPT-Transcribe $0.0045 per minute, in 1/20 microdollars.
+        self.units += round(count(duration_ms)*1.5)
+
     def search(self, model, body):
         # One cent per native search plus reported model tokens, in each provider's units.
         usage=body.get('usage',{})

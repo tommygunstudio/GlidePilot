@@ -1313,8 +1313,10 @@ class StreamPanel:
                 self.source=source_type(driver,did,mic,actions,report,self.stop)
                 self.source.goals_only=goals_only
                 if not (host.WINDOWS or goals_only or local):
-                    import public_lookup
-                    self.source.research=public_lookup.Research(not local_flags.enabled(public_lookup.DISABLED))
+                    import public_lookup, search_speech
+                    self.source.research=public_lookup.Research(
+                        not local_flags.enabled(public_lookup.DISABLED),
+                        speech_check=local_flags.enabled(search_speech.OPT_IN))
                 if not local:
                     if self.provider:
                         self.source.live_language=self.provider.language

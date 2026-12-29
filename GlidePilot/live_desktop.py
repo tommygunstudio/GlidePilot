@@ -770,6 +770,12 @@ class DesktopSource:
             session['instructions']+=public_lookup.VOICE
             if self.research.enabled:
                 session['instructions']+=public_lookup.RESEARCH
+                # Keep the delegated desktop planner aware of the boundary too.
+                if claude:
+                    self.claude_options['instructions']+=(
+                        ' Public lookups and their corrections are handled separately. '
+                        'Never substitute Safari, app switching or a URL for a public search. '
+                        'Only navigate on the browser when requested or required for an explicit desktop task.')
                 if not claude:
                     target=session['delegation']['responses']
                     target['tools']=[*target['tools'], public_lookup.TOOL]
