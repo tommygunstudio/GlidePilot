@@ -27,7 +27,7 @@ popup.onclose=()=>{film.pause();film.removeAttribute('src');film.replaceChildren
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 $('#close').onclick=()=>popup.close();
 const guideTerms={
- voice:'quick command shortcut control option space follow up pointer circle arrow live stop end mute disconnect read long thread discussion review scroll draft typo undo web public search lookup question research sources links citation followup software release date version ai speech check recognition correction product names openai claude',
+ voice:'quick command shortcut control option space follow up pointer circle arrow live stop end mute disconnect read long thread discussion review scroll draft typo undo web public search lookup question research sources links citation followup software release date version ai speech check recognition correction product names openai claude wake word side conversation talk me through check online again stalled scroll recovery',
  'menu-bar':'paper plane overlay settings language mute full app',
  proactive:'proactive mode goals schedule automatic autonomy trigger event shortcut ai brief folder report',
  'voice-goals':'voice goals alert chime speech snooze offline reminders',
