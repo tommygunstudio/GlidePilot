@@ -280,6 +280,61 @@ class Public(unittest.IsolatedAsyncioTestCase):
 
 
 class AttentionTests(unittest.IsolatedAsyncioTestCase):
+    def test_command_verbs_are_not_people_even_in_partial_captions(self):
+        from intent import Attention
+        for words in ('Circle Search in System Settings', 'Okay, circle Search',
+                      'Click Search', 'Show Search', 'Open Search', 'Select Search',
+                      'Highlight Send', 'Find Open', 'Please circle Search',
+                      'Hey, circle Search', 'Hey, can you clear the circle?',
+                      'Where did you get that?', 'Actually, clear it instead'):
+            for split in range(1,len(words)):
+                with self.subTest(words=words,split=split):
+                    gate=Attention()
+                    self.assertEqual(gate.hear(words[:split],0,False),words[:split])
+                    self.assertEqual(gate.hear(words[split:],.3,False),words[split:])
+                    self.assertFalse(gate.quiet)
+
+    def test_side_conversation_does_not_require_a_name_on_every_later_turn(self):
+        from intent import Attention
+        for aside in ('Sam, circle Search', 'Hey Sam, open Search', 'Anna, highlight Send',
+                      'Sarah, could you clear the circle?', 'Hey, can you pass me the salt?'):
+            with self.subTest(aside=aside):
+                gate=Attention()
+                self.assertIsNone(gate.hear(aside,0,False))
+                self.assertIsNone(gate.hear('Yes',2,False))
+                self.assertIsNone(gate.hear('Send it',4,False))
+                self.assertIsNone(gate.hear('Circle',6,False))
+                self.assertEqual(gate.hear(' Search',6.3,False),'Circle Search')
+                for n,words in enumerate(('Clear the circle','Try an arrow instead','End and mute')):
+                    self.assertEqual(gate.hear(words,10+n*2,True),words)
+
+    def test_split_greeting_to_someone_else_stays_quiet_until_clear_request(self):
+        from intent import Attention
+        gate=Attention()
+        for n,delta in enumerate(('Hey',' An','na',', click',' Search')):
+            gate.hear(delta,n*.2,False)
+        self.assertTrue(gate.quiet)
+        self.assertIsNone(gate.hear('Open it',3,False))
+        self.assertEqual(gate.hear('Okay, circle Search',5,False),'Okay, circle Search')
+        self.assertFalse(gate.quiet)
+
+    async def test_claude_receives_direct_request_and_follow_up_without_wake_word(self):
+        t=test_claude.Client()
+        t.enterContext=self.enterContext
+        t.addCleanup=self.addCleanup
+        await t.asyncSetUp()
+        t.api.return_value=answer('I can see the field.')
+        for i,chunks in enumerate((('Circle',' Search in System Settings'),('Clear',' the circle'))):
+            t.live_reply('Ready.')
+            t.utterance(*chunks)
+            self.assertFalse(t.c.attention.quiet)
+            task=t.start('direct'+str(i))
+            self.assertIsNotNone(task)
+            await task
+            self.assertEqual(t.latest(),''.join(chunks))
+        self.assertEqual(t.api.await_count,2)
+        self.assertFalse(t.f.v.posts)
+
     def test_silent_when_uncertain_and_recover_without_a_wake_word(self):
         from intent import Attention
         for words in ('Sarah, please open Safari', 'Hey Sam, search the web for tickets',
