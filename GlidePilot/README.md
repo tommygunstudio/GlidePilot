@@ -7,20 +7,20 @@
 ## What changed since build 112
 
 - Live refreshes the same window between scrolls, including when it first brings that window forward. A stopped scroll no longer disables subsequent commands. The model can inspect the result and choose its next step. An uncertain operation is checked for a matching repeat in its target window.
-- “Check online” keeps the previous public question. A retry after an unverified lookup changes the search focus. A public question about T3 Code and Claude authentication uses product names and a generic description without credential values. Live can summarize several citations and discuss the term “API key”.
+- “Check online” can refer to a previous question. The action model decides what to look up in context. Live can summarize several citations and discuss authentication without transmitting credential values in a search query.
 - Live holds back speculative progress speech while Claude works. For a running explanation, say “Talk me through it.” The session log counts blocked tool replies even when a check stopped the action before dispatch.
 
 - Say “Okay, it’s open” and continue with “Check in the settings.” A rejected click that never reached the Mac no longer stops the next command. GlidePilot still checks the outcome of an interrupted write before repeating it.
-- Refine an app request with the account or browser you want. A clear yes can answer a single send proposal in the same window. An either-or question still needs a choice.
-- Ask what makes T3 Code special or whether two supported coding tools work together. Public search receives a product question without the surrounding thread details.
+- Refine an app request with the account or browser you want. A clear yes can answer a single proposal. An either-or question still needs a choice. A local approval may also be required before input.
+- Ask what makes T3 Code special or whether two supported coding tools work together. Check the public query in the overlay.
 
 - Interrupted input stays protected when you ask for status or correct a request. The worker checks the screen before continuing.
 - During a browser transfer, GlidePilot watches file metadata locally. An identified partial transfer can use up to 60 seconds of bounded observation outside Claude’s 90 seconds of active work. Session and action limits still apply. If the window changes, return to the original window to continue.
 - Ask “Where did you get that?” to hear the source of a recent verified public answer. Research stays separate from private drafts. “Shorter” and “Keep the dates” can refer to that unsent draft.
-- During Live, say “Circle Search” and then “Clear the circle.” Direct requests and follow-ups need no wake word. GlidePilot aims to stay quiet during side conversations. When it detects an aside, the overlay and window show **Say “GlidePilot”**. A clear screen request such as “Scroll down” can bring it back. You can quote someone in a request such as “Find the email where she asked for the report.” You can also say “GlidePilot” or “Computer” once to get its attention. It can misjudge who you’re addressing and cannot verify a speaker’s identity. Microphone audio still goes to OpenAI while sharing. Mute the mic for privacy.
+- During Live, say “Circle Search” and then “Clear the circle.” The voice model uses tone, timing and context on each turn. You can quote someone inside a request. After a few seconds without a response **Say “GlidePilot”** can appear as a hint. Listening continues and no wake word is required. The model can misjudge who you’re addressing and cannot verify a speaker’s identity. Microphone audio still goes to OpenAI while sharing. Mute the mic for privacy.
 - Live keeps the OpenAI voice. Ask “Talk me through it” for guidance. Use “Stop” to interrupt work or “End and mute” to disconnect.
 
-## Public questions in build 115
+## Public questions in the development branch
 
 [Try a spoken search](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Check costs](https://glidepilot.tommygunstudio.com/costs.html) · [Troubleshoot a lookup](https://glidepilot.tommygunstudio.com/troubleshooting.html#web-search)
 
@@ -30,7 +30,9 @@ With or without Mac control, a release-date question, a product-name correction 
 
 **Settings → Action AI → AI speech check** is optional and off by default. With Public web search enabled, GlidePilot can recheck a short software or version question using OpenAI GPT-Transcribe before the lookup. It reuses up to 12 seconds of audio already shared with OpenAI Live, held in memory. The extra transcription costs about $0.0045 per minute of audio. No local audio file is created. A second transcript can refine one software name in the lookup. It cannot change typed text, versions, stop commands or desktop actions. If unavailable the Live transcript is used. The Live caption can still show the original recognition. Public search uses the chosen search provider.
 
-Words like “today” and “latest” alone do not trigger a web search. Questions about a tab, conversation or spreadsheet stay with the desktop assistant. GlidePilot can infer a public question such as “Who won the match today?” without a special phrase.
+In both modes the action model sees the request, recent dialogue and screen. It can decide to inspect a tab, answer, ask, act or request a public lookup. You can ask “Who won the match today?” without a special phrase. With search off, the lookup tool is unavailable.
+
+The overlay shows the search query. If the query adds or rearranges details beyond a recent spoken excerpt, GlidePilot shows the proposed text for one-time approval. This can include a public follow-up or a name found only on screen. Detected secrets are blocked. A software-name speech check can refine the spoken name. A private name spoken aloud can still be searched by mistake. Turn search off for sensitive work.
 
 Ask a current public question in English, for example “What is the latest stable Python release?” Live and Quick Command can look it up while **Control my Mac** is off. The public lookup operates independently of your browser. Ask “What about my account?” separately. Public information cannot establish a personal limit or deadline. A short follow-up can reuse the last public question. Quick Command uses its existing same-window and follow-up limits.
 
@@ -38,7 +40,7 @@ Ask a current public question in English, for example “What is the latest stab
 
 Use **GlidePilot menu → Last research and sources** to review citations and when GlidePilot checked them. Links open only when clicked. A citation identifies a source and does not guarantee that the answer is correct.
 
-After a long explanation, pause briefly and say “End and mute.” An isolated “And mute” transcript also ends sharing. The local speech command still waits for the full phrase and checks shutdown. “Mute the video” and “type end and mute” leave the session open.
+After a long explanation, pause briefly and say “End and mute.” An isolated “And mute” transcript also ends sharing. The local check acts on the Live transcript independently of the action model. It still needs transcription. For other clear disconnect requests the action model can request shutdown. Check that **Start** returns. **Still sharing** means shutdown has not been confirmed. Use **End & mute** if needed.
 
 ## Long thread reviews
 
@@ -289,7 +291,9 @@ GlidePilot scans for changes before shortening repeated window lists or omitting
 
 In Live Mac control, a correction interrupts the current action. The model can use `goal_check` to keep a short summary of the goal and limits in the current session. A fresh observation can include progress and an indication that an earlier stop reply conflicted with the speaker’s intent. The model must recheck uncertain results. Speech captions and Decisions hints cannot trigger a retry. A request to improve GlidePilot does not grant permission to install or deploy changes.
 
-If speech interrupts a shortcut, click or Return, give a new instruction. GlidePilot checks a fresh view before acting. For a potentially consequential click or Return, it can ask for “Confirm click” or “Confirm return.” Check the previous outcome first. The confirmation applies only to that operation on the same visible window for 45 seconds. Interrupted typing and multi-step operations remain protected from automatic replay.
+If speech interrupts input, the next request can continue in ordinary language. GlidePilot keeps the interrupted operations and window identity, marks the outcome unknown and requires a new view before a retry. This includes grouped actions, navigation and keyboard sequences. A repeated text write requires evidence that the original field is empty. If GlidePilot cannot verify the field, it stops.
+
+For a send, payment, deletion or uncertain target, review the action and destination in the local panel. **Allow once** applies to one action. The panel expires after 30 seconds or sooner if the task ends. A changed target, missing identity or changed window image can still block input. Some ordinary controls also require approval. No model reply can press Allow.
 
 A spoken acknowledgment can arrive before desktop work starts. After 8 seconds in Auto or 12 seconds with a fixed model without a first tool or answer, GlidePilot can ask Live once to reassess the pending request. If another 16 seconds pass without progress, GlidePilot shows a warning and stops accepting late actions for that turn. Speak again to continue. Streaming response text and tool arguments defer the check. This reminder can use model tokens. It never issues desktop input or resends a tool result itself. After a tool result, a separate local timer shows progress after 8 seconds of silence and rejects late actions after 28 seconds. It never requests another response. Check what the previous step did before continuing.
 

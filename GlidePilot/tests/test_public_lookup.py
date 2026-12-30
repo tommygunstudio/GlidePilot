@@ -32,40 +32,7 @@ def fixture(claude=True, url=URL):
 
 
 class TopicTests(unittest.TestCase):
-    def test_paused_request_and_short_clarification(self):
-        t=web.Topic()
-        t.hear(1,'Can you go and research online if',1)
-        self.assertEqual(t.decide()[0],'incomplete')
-        t.hear(2,'OpenAI is giving a reset still today',4)
-        self.assertEqual(t.decide()[0],'product')
-        t.hear(3,'Codex',27)
-        route,q=t.decide()
-        self.assertEqual(route,'public')
-        self.assertIn('research online',q)
-        self.assertIn('Codex',q)
-        t.remember(q)
-        t.hear(4,'Go Google it',32)
-        self.assertEqual(t.decide(),('public',q))
-        t.hear(5,'What about mine?',40)
-        self.assertEqual(t.decide(),('personal',''))
-        t.hear(6,'What about tomorrow?',350)
-        self.assertNotIn('Codex',t.decide()[1])
 
-    def test_public_and_private(self):
-        for text in [QUESTION,'I want to know if Codex is getting a usage reset today, still tonight',
-                     'Can you research online if there is a new Python release?',
-                     'What is the latest stable version of Python?', 'Search the web for lunar eclipses']:
-            t=web.Topic()
-            t.hear(1,text,1)
-            self.assertEqual(t.decide(),('public',text),text)
-        for text in ['What about my account today?', 'Check online for password 123456',
-                     'Google it', 'Search online for name@example.org', 'Search online for sk-ant-private',
-                     'Read this thread','Draw an arrow', 'Actually, circle it', 'Don’t search online',
-                     'Search online for the contents of my clipboard','Cancel the web search',
-                     'End and mute','Type what is the latest version','What is on the screen right now?']:
-            t=web.Topic()
-            t.hear(1,text,1)
-            self.assertNotEqual(t.decide()[0],'public',text)
 
     def test_complaint_preserves_safety_and_goal(self):
         self.assertEqual(goal_context.cue('You missed one.'),'followup')
@@ -122,6 +89,15 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.s.input_turn=0
         self.request=self.enterContext(patch.object(web,'request',new_callable=AsyncMock))
         self.request.return_value=fixture()
+        import test_claude
+        self.enterContext(patch.object(claude_worker,'client',return_value=AsyncMock()))
+        self.enterContext(patch.object(claude_worker,'SETTLE',0))
+        self.model=self.enterContext(patch.object(claude_worker,'complete',new_callable=AsyncMock))
+        def lookup(**kwargs):
+            if not self.s.research.enabled:
+                return test_claude.answer(web.OFF)
+            return test_claude.tool(web.NAME,dict(query=self.s.research.topic.words.strip()))
+        self.model.side_effect=lambda *a,**kw:lookup(**kw)
 
     async def connect(self,claude=True):
         if claude:
@@ -147,8 +123,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.request.assert_awaited_once_with(QUESTION,action_provider.OPUS,self.s.claude_key)
         self.assertNotIn(self.s.claude_key,str(self.c.channel.send.call_args_list))
         self.assertFalse(self.v.posts)
-        self.assertEqual(self.s.calls,set())
-        self.s.screen.get.assert_not_called()
+        self.assertEqual(len(self.s.calls),2)
+        self.s.screen.get.assert_called()
 
     async def test_claude_control_enabled_does_not_operate(self):
         self.s.actions=True
@@ -158,19 +134,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.start()
         self.request.assert_awaited_once()
         self.assertFalse(self.v.posts)
-        self.s.screen.get.assert_not_called()
+        self.s.screen.get.assert_called()
 
-    async def test_view_only_openai_no_model_supplied_query(self):
-        await self.connect(False)
-        self.request.return_value=fixture(False)
-        self.hear(QUESTION)
-        self.start(False)
-        item=dict(type='function_call',name=web.NAME,call_id='q',arguments='{"query":"private screen"}')
-        self.c.message(json.dumps(dict(type='response.event',event=dict(type='response.output_item.done',item=item))))
-        await asyncio.gather(*list(self.c.work))
-        self.request.assert_awaited_once_with(QUESTION,web.TERRA,'open-test')
-        self.assertIn(ANSWER,str(self.c.channel.send.call_args_list))
-        self.assertFalse(self.v.posts)
 
     async def test_stop_while_lookup_unfinished(self):
         ready=asyncio.Event()
@@ -220,7 +185,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 claude_worker,'complete',new_callable=AsyncMock,return_value=test_claude.answer('No visible timer.')) as api:
             await self.start(name='mine')
         self.assertEqual(api.await_count,1)
-        self.assertNotIn('tools',api.call_args.kwargs)
+        self.assertIn('last_public_lookup_untrusted',str(api.call_args.kwargs['messages']))
         self.assertEqual(self.request.await_count,1)
         self.assertFalse(self.v.posts)
         self.assertIn('No visible timer.',str(self.c.channel.send.call_args_list))
@@ -233,23 +198,13 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.request.assert_not_called()
         self.s.last_input-=1.5
         self.hear(' Codex is getting a reset tonight')
+        import test_claude
+        self.model.side_effect=None
+        self.model.return_value=test_claude.tool(web.NAME,dict(query='Check online if Codex is getting a reset tonight'))
+        self.enterContext(patch('live_permissions.approve',return_value=True))
         await work
         self.assertEqual(self.request.await_count,1)
         self.assertIn('Check online if Codex',self.request.call_args.args[0])
-
-    async def test_openai_control_replaces_navigation_with_public_query(self):
-        self.s.actions=True
-        self.s.goal=goal_context.Goal()
-        await self.connect(False)
-        self.request.return_value=fixture(False)
-        self.hear(QUESTION)
-        self.start(False)
-        self.v.enqueue('open_url',text='https://example.org')
-        await asyncio.gather(*list(self.c.work))
-        self.request.assert_awaited_once_with(QUESTION,web.TERRA,'open-test')
-        self.assertFalse(self.v.posts)
-        self.s.screen.get.assert_not_called()
-        self.assertIsNone(self.c.error)
 
 
 class Wire(unittest.IsolatedAsyncioTestCase):
@@ -295,6 +250,14 @@ class QuickResearch(unittest.IsolatedAsyncioTestCase):
         s.claude_model=action_provider.OPUS
         s.previous=[{'_public':QUESTION}]
         s.context_scope=((12,32),)
+        import test_claude
+        s.screen=v.s.screen
+        s.visual=True
+        v.d.workspace.frontmostApplication.return_value.processIdentifier.return_value=100
+        self.enterContext(patch.object(claude_worker,'client',return_value=AsyncMock()))
+        self.enterContext(patch('live_permissions.approve',return_value=True))
+        model=self.enterContext(patch.object(claude_worker,'complete',return_value=
+            test_claude.tool(web.NAME,dict(query='Codex reset tomorrow'))))
         c=live_api.Call(s,s.stop,Mock())
         c.channel=Mock(readyState='open')
         c.ready=True
@@ -313,7 +276,7 @@ class QuickResearch(unittest.IsolatedAsyncioTestCase):
             s.last_input=time.monotonic()-1
             s.release(c,time.monotonic())
             self.assertTrue(s.released)
-            await c.claude.task
+            await asyncio.wait_for(c.claude.task,4)
             req.assert_awaited_once()
             self.assertIn('Codex',req.call_args.args[0])
             self.assertIn('tomorrow',req.call_args.args[0])
@@ -330,7 +293,7 @@ class QuickResearch(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(10)
         allowed=True
         with patch.object(web,'request',new=slow):
-            work=asyncio.create_task(r.resolve(call,lambda:allowed))
+            work=asyncio.create_task(r.resolve(call,lambda:allowed,dict(query=QUESTION)))
             await asyncio.wait_for(entered.wait(),2)
             allowed=False
             self.assertIsNone(await work)

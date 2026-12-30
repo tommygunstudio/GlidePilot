@@ -290,6 +290,13 @@ class Controls:
     def run_step(self,args,cancel,deadline,guard,*,keyboard_anchor=None,paired_draft=None):
         s=self.s
         d=s.driver
+        if isinstance(args,dict) and getattr(s,'live_reviews',False):
+            from live_permissions import permit
+            def active():
+                return (s.actions and not s.closed and not cancel.is_set() and not s.stop.is_set()
+                        and time.monotonic()<deadline and guard())
+            if not permit(s,args,active):
+                return visual.NotDispatched('Permission not granted or target changed. No input sent.')
         if isinstance(args,dict) and str(args.get('kind','')).startswith('file_'):
             return self.files.run(args,cancel,deadline)
         if isinstance(args,dict) and args.get('kind')=='drag':
@@ -346,6 +353,14 @@ class Controls:
         app=args['app']
         if not s.actions: return 'No action authorized.'
         if not valid(): return 'Cancelled.'
+        if keyboard_anchor and keyboard_anchor[1] and s.goal:
+            s.dispatch_window=(keyboard_anchor[0],keyboard_anchor[1][0])
+        if args['kind']=='type' and s.goal:
+            from keyboard_sequence import editable
+            try:
+                s.dispatch_field=editable(d,d.foreground()[0])
+            except Exception:
+                s.dispatch_field=None
         if args['kind'] in annotations.KINDS:
             return annotations.run(s,args,valid,same_patch)
         if args['kind'] in RECORDING:

@@ -9,15 +9,8 @@ import test_build115
 import test_claude
 import test_menu_bar
 import test_public_lookup
-from intent import Attention, VoiceEnd
-from public_lookup import Topic
+from intent import VoiceEnd
 from test_action_sequence import click, key, step
-
-
-def route(text):
-    t = Topic()
-    t.hear(1, text, 1)
-    return t.decide()[0]
 
 
 class PrivateQuestions(unittest.IsolatedAsyncioTestCase):
@@ -31,31 +24,6 @@ class PrivateQuestions(unittest.IsolatedAsyncioTestCase):
               'What is the latest stable version of Python?', 'Is there a Soundcore app for Mac',
               'Any news today about OpenAI?')
 
-    def test_local_questions_go_to_the_desktop(self):
-        for text in self.LOCAL:
-            with self.subTest(text=text):
-                self.assertEqual(route(text), '')
-
-    def test_public_questions_still_search(self):
-        for text in self.PUBLIC:
-            with self.subTest(text=text):
-                self.assertEqual(route(text), 'public')
-
-    def test_infer_public_questions_without_search_online(self):
-        for text in ('What is the latest news from OpenAI?', 'Who won the match today?', 'Who won last night?', 'What is the forecast tomorrow?',
-                     'What are the latest sports scores?', 'What is the latest version of Go?'):
-            self.assertEqual(route(text),'public',text)
-
-    def test_fresh_private_context_even_after_a_public_search(self):
-        for text in self.LOCAL + ('Any news from Anna today?', 'What about Anna today?', 'How about the latest reply?',
-                                  'What is the weather on this page?', 'What is the latest Codex news in the spreadsheet?',
-                                  'Look up Anna in the online staff list', 'What does the news in this chat say?'):
-            t=Topic()
-            t.remember('What is the weather today?')
-            t.words=text
-            self.assertEqual(t.decide(),('',''),text)
-        t.words='What about tomorrow?'
-        self.assertIn('weather',t.decide()[1])
 
     async def test_name_and_business_topic_never_reach_the_provider(self):
         t = test_public_lookup.Integration()
@@ -64,7 +32,9 @@ class PrivateQuestions(unittest.IsolatedAsyncioTestCase):
         t.s.actions, t.s.goal = True, goal_context.Goal()
         await t.connect()
         t.hear('What did Anna say today about the contract?')
+        t.model.side_effect=[test_claude.answer('No visible answer.')]
         await t.start()
+        t.s.screen.get.assert_called()
         t.request.assert_not_awaited()
 
 
@@ -137,13 +107,12 @@ class LiveSpeech(unittest.IsolatedAsyncioTestCase):
         self.api.assert_not_awaited()
 
     async def test_aside_visible_then_cleared_on_split_scroll(self):
-        self.c.attention.at=None
         self.utterance('Hey Sam, open Search')
+        self.c.check_attention(time.monotonic()+4)
         self.assertIn(call('aside',True),self.c.report.call_args_list)
-        self.c.attention.at=time.monotonic()-1.5
         self.utterance('Scroll',' down')
         self.assertIn(call('aside',False),self.c.report.call_args_list)
-        self.assertFalse(self.c.attention.quiet)
+        self.assertFalse(self.c.aside)
         self.assertNotIn('Sam',self.c.claude.request)
 
     @unittest.skipUnless(hasattr(test_menu_bar,'ui'),'macOS overlay')
@@ -157,27 +126,6 @@ class LiveSpeech(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(display.primary,'End & mute')
         p.source.mic.muted=True
         self.assertEqual(test_menu_bar.ui.state(p).title,'Mic muted')
-
-
-class SideConversation(unittest.TestCase):
-    def test_reported_speech_inside_a_request(self):
-        for text in ('Reply to John, he said he wants the report on Friday',
-                     'Open the email where she asked about the budget', 'Find the message where they said no'):
-            with self.subTest(text=text):
-                self.assertIsNotNone(Attention().hear(text, 0, True))
-
-    def test_caption_splits_and_recovery(self):
-        a=Attention()
-        for i,part in enumerate(('Could you reply to John,',' he said',' it was ready')):
-            self.assertIsNotNone(a.hear(part,i*.1,False))
-        self.assertIsNone(a.hear('Hey Sam,',2,False))
-        self.assertIsNone(a.hear(' scroll down',2.1,False))
-        self.assertIsNotNone(a.hear('Why are you not answering me?',4,False))
-
-    def test_real_asides_stay_ignored(self):
-        for text in ('She said click send', 'I was talking to him', 'Hey Sam, open Search', 'Could you grab that?'):
-            with self.subTest(text=text):
-                self.assertIsNone(Attention().hear(text, 0, True))
 
 
 class InterruptedAction(unittest.IsolatedAsyncioTestCase):
@@ -218,36 +166,42 @@ class InterruptedAction(unittest.IsolatedAsyncioTestCase):
     async def test_send_button_requires_bound_confirmation(self):
         await self.interrupted(click())
         self.t.f.k.field.update(AXRole='AXButton',AXTitle='Send')
+        self.t.s.live_reviews=True
+        approval=self.enterContext(patch('live_permissions.request',side_effect=[False,True]))
         await self.request('Click Send')
         out=await self.t.f.run_plan(click())
         self.assertEqual(out['status'],'blocked')
-        self.assertIn('Confirm click',out['result'])
+        self.assertIn('Send',str(approval.call_args))
         await self.request('Confirm click')
         self.assertEqual((await self.t.f.run_plan(click()))['status'],'delivered')
 
     async def test_payment_return_no_implicit_or_stale_confirmation(self):
         await self.interrupted(key('enter'))
         self.t.f.k.field.update(AXTitle='Pay',AXSubrole='AXSearchField')
+        self.t.s.live_reviews=True
+        def stale(*args):
+            self.t.f.v.image.paste('blue',(0,0,*self.t.f.v.image.size))
+            return True
+        approval=self.enterContext(patch('live_permissions.request',side_effect=stale))
         await self.request('Press Return')
         out=await self.t.f.run_plan(key('return'))
         self.assertEqual(out['status'],'blocked')
-        self.assertIn('Confirm return',out['result'])
+        self.assertIn('Pay',str(approval.call_args))
         self.t.f.v.image.paste('black',(0,0,*self.t.f.v.image.size))
         await self.request('Confirm return')
         self.assertEqual((await self.t.f.run_plan(key('enter')))['status'],'blocked')
         self.assertEqual(self.t.f.k.steps(),['enter'])
 
-    async def test_no_replay_with_old_view_retry_or_multi_action(self):
+    async def test_no_replay_with_old_view_and_fresh_multi_action(self):
         await self.interrupted(key('cmd+w'))
-        await self.request('Try again')
-        self.assertEqual((await self.t.f.run_plan(key('cmd+w')))['status'],'blocked')
+        self.assertTrue(self.t.s.goal.repeated(key('cmd+w'),self.t.s.view))
         await self.request('Close the tab')
         g,v=self.t.s.goal,self.t.s.view
         from dataclasses import replace
         self.assertIsInstance(g.recover(key('cmd+w'),replace(v,captured=0),v.generation),str)
         self.assertIsInstance(g.recover(key('cmd+w'),v,v.generation+1),str)
-        self.assertEqual((await self.t.f.run_plan(key('cmd+w'),key('cmd+t')))['status'],'blocked')
-        self.assertEqual(self.t.f.k.steps(),['cmd+w'])
+        self.assertEqual((await self.t.f.run_plan(key('cmd+w'),key('cmd+t')))['status'],'delivered')
+        self.assertEqual(self.t.f.k.steps(),['cmd+w','cmd+w','cmd+t'])
 
     async def test_no_input_sent_preserves_original_receipt(self):
         from visual_loop import NotDispatched
@@ -255,8 +209,7 @@ class InterruptedAction(unittest.IsolatedAsyncioTestCase):
         await self.request('Close this tab')
         with patch.object(self.t.s.controls,'run',return_value=NotDispatched('No input sent.')):
             await self.t.f.run_plan(key('cmd+w'))
-        await self.request('Try again')
-        self.assertEqual((await self.t.f.run_plan(key('cmd+w')))['status'],'blocked')
+        self.assertTrue(self.t.s.goal.unresolved)
         self.assertEqual(self.t.f.k.steps(),['cmd+w'])
 
     async def test_typing_is_still_never_repeated(self):

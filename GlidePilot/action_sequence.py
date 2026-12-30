@@ -157,44 +157,6 @@ def target(source, view, step):
         return (hit[0], (hit[1],hit[3])), pos
 
 
-def routine_recovery(source, view, step):
-    """Check the live Mac target only for a repeated, interrupted click or Return."""
-    from accessible_controls import label
-    from window_index import attribute
-    from goal_context import RISK
-    try:
-        d = source.driver
-        pid,name = d.foreground()
-        if (not view or not view.keyboard or not view.keyboard[1] or pid!=view.keyboard[0]
-                or source.controls.chat.bound or RISK.search(name)):
-            return False
-        wid = view.keyboard[1][0]
-        row = next(w for w in d.windows() if w.get('kCGWindowNumber')==wid and w.get('kCGWindowOwnerPID')==pid)
-        if RISK.search(row.get('kCGWindowName') or ''):
-            return False
-        ax = d.ax
-        if step['kind']=='click':
-            hit,pos = target(source,view,step)
-            if hit!=view.keyboard:
-                return False
-            err,el = ax.AXUIElementCopyElementAtPosition(ax.AXUIElementCreateSystemWide(),*pos,None)
-            if err or ax.AXUIElementGetPid(el,None)!=(0,pid):
-                return False
-        else:
-            el = attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedUIElement')
-        role = attribute(ax,el,'AXRole')
-        title = label(ax,el)
-        if RISK.search(title):
-            return False
-        # Unknown buttons and form submissions need a decision. A field
-        # click only places focus. Return is routine in a search field.
-        if role=='AXSearchField' or attribute(ax,el,'AXSubrole')=='AXSearchField':
-            return True
-        return step['kind']=='click' and role in ('AXTextField','AXTextArea','AXTab','AXRadioButton')
-    except Exception:
-        return False
-
-
 def clicked_field(s, pid, pos, valid, cancel):
     # An activation click may raise a window without moving its insertion point.
     # Never select and replace text in a different field in that same window.

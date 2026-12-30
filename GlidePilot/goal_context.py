@@ -109,39 +109,39 @@ def reversal(text):
         r'(?: sorry(?: for the confusion)?)?', plain(text)))
 
 
-NAVIGATION = {'cmd+w','cmd+t','cmd+r','cmd+[','cmd+]','ctrl+tab','ctrl+shift+tab'}
 RISK = re.compile(r'\b(?:send|submit|delete|remove|trash|erase|confirm|sign|order|purchase|buy|pay|'
                   r'payment|checkout|transfer|subscribe|bank|paypal|messages?|mail|email|outlook|'
                   r'gmail|slack|teams|chat|whatsapp|telegram|signal|discord|messenger)\b',re.I)
 
 
-def recovery_kind(args):
-    """Only single operations. A compound plan may have partially succeeded."""
-    if args['kind']=='click':
-        return 'click'
-    if args['kind']=='key':
-        chord=args['text'].lower()
-        if chord in NAVIGATION:
-            return 'navigation'
-        if chord in ('enter','return'):
-            return 'return'
+def leaves(args):
+    if args['kind']=='sequence':
+        for step,_ in args['groups']:
+            yield from leaves(step)
+    elif args['kind']=='keyboard':
+        for step in args['steps']:
+            yield from leaves(step)
+    elif args['kind']=='navigate':
+        import navigation
+        for direction in navigation.plan(args['text']):
+            if direction in navigation.KEYS:
+                yield dict(kind='key',text=navigation.KEYS[direction])
+    else:
+        yield args
 
 
-def recovery_request(words):
-    # Derived from the whole local utterance, never a tool argument or a
-    # truncated transcript. Retain only a category, no spoken content.
-    words=re.sub(r'^(?:(?:hey|glide ?pilot|computer|please|now|can you|could you|okay) )*','',plain(words))
-    if words in ('confirm click','confirm return'):
-        return words
-    if re.search(r'\b(?:again|retry|repeat|dont|not|never)\b',words):
-        return
-    if re.match(r'^(?:click|tap|select|choose)\b',words):
-        return 'click'
-    if re.match(r'^(?:(?:press|hit|use) (?:the )?)?(?:return|enter)(?: key)?(?: please)?$',words):
-        return 'return'
-    if re.match(r'^(?:close|go back|go forward|navigate|reload|refresh|switch|next tab|previous tab|'
-                r'open (?:a |another )?new tab|go to (?:the )?(?:next|previous) (?:tab|page)|do that navigation|press (?:command|cmd))\b',words):
-        return 'navigation'
+def operation_summary(args):
+    from mac_actions import key_name
+    steps=[]
+    for step in leaves(args):
+        kind=step['kind']
+        if kind=='key':
+            kind='key '+key_name(step['text'])
+        elif kind in ('click','double_click','right_click'):
+            kind+=f" at {step['x']},{step['y']}"
+        if kind not in READ_ONLY:
+            steps.append(kind)
+    return ', '.join(steps)[:260]
 
 
 class Goal:
@@ -180,16 +180,16 @@ class Goal:
     def operations(args):
         """Fingerprints of potentially repeated effects, never the user's text."""
         kind = args['kind']
-        if kind == 'sequence':
-            return frozenset().union(*(Goal.operations(step) for step,_ in args['groups']))
-        if kind == 'keyboard':
-            return frozenset().union(*(Goal.operations(step) for step in args['steps']))
+        if kind in ('sequence','keyboard','navigate'):
+            return frozenset().union(*(Goal.operations(step) for step in leaves(args)))
         if kind in READ_ONLY or kind in ('scroll','scroll_run','point','focus_window','raise_window'):
             return frozenset()
         if kind in ('type','visual_type','chat_draft'):
             value = ('write',args.get('text',''))
-        elif kind == 'key' and args.get('text','').lower() in ('enter','return','cmd+enter','cmd+return'):
-            value = ('submit',)
+        elif kind == 'key':
+            from mac_actions import key_name
+            chord=key_name(args['text'])
+            value=('submit',) if chord in ('enter','cmd+enter','numpadenter') else ('key',chord)
         elif kind == 'chat_send':
             value = ('submit',)
         elif kind in ('click','double_click','right_click','middle_click'):
@@ -223,45 +223,54 @@ class Goal:
     def repeated(self, args, view):
         return bool(self.receipts and self.overlaps(args,view))
 
-    def interrupted_result(self, ticket, args):
-        # Only after the native call actually returned. Unfinished workers,
-        # writes, submissions and compound actions keep their original lock.
-        kind = recovery_kind(args)
-        if kind:
-            self.interrupted[ticket] = kind,time.monotonic()
+    def interrupted_result(self,ticket,args,field=None,window=None):
+        # Set only after native dispatch returns. No pixels, typed text or
+        # window titles retained. The reference identifies the actual field.
+        if window:
+            kind,_,turn,keys=self.receipts[ticket]
+            self.receipts[ticket]=kind,window,turn,keys
+        self.interrupted[ticket]=(operation_summary(args),time.monotonic(),field)
 
-    def recover(self, args, view, generation, routine=False):
-        """Return a blocker or the receipt that a new dispatch can supersede."""
-        blocked = ('This operation has an uncertain outcome in this window. Inspect it '
-                   'without repeating it. Other operations remain available.')
-        tokens = self.overlaps(args,view)
-        if len(tokens)!=1 or tokens[0] not in self.interrupted:
+    def recover(self,args,view,generation,driver=None):
+        """A user turn and a new observation are both necessary. Never auto-dispatch."""
+        blocked='The outcome is uncertain. Inspect this window before deciding. Do not retry within this request.'
+        tokens=self.overlaps(args,view)
+        if not tokens or not self.target(view) or view.generation!=generation or time.monotonic()-view.captured>12:
             return blocked
-        ticket = tokens[0]
-        kind,finished = self.interrupted[ticket]
-        _,target,turn,_ = self.receipts[ticket]
-        now = time.monotonic()
-        if (not target or self.target(view)!=target or self.turn==turn or view.generation!=generation
-                or view.captured<=finished or now-view.captured>12 or kind!=recovery_kind(args)):
-            return blocked
-        if kind=='navigation':
-            if self.new_request!=kind:
+        for ticket in tokens:
+            if ticket not in self.interrupted:
                 return blocked
-        elif not (routine and self.new_request==kind):
-            stamp = self.stamp(view)
-            if not stamp:
+            _,target,turn,keys=self.receipts[ticket]
+            _,finished,original=self.interrupted[ticket]
+            if target!=self.target(view) or self.turn==turn or view.captured<=finished:
                 return blocked
-            if self.new_request==kind:
-                self.retry_prompt = ticket,stamp,self.turn,now
-                return ('The previous '+kind+' may have succeeded. Check the outcome and ask the user '
-                        'to say “Confirm '+kind+'” only if they want this input on the current screen.')
-            if self.new_request!='confirm '+kind or not self.retry_prompt:
-                return blocked
-            token,seen,asked,when = self.retry_prompt
-            if token!=ticket or seen!=stamp or asked==self.turn or now-when>45:
-                return blocked
-        self.retry_prompt = self.new_request = None
-        return ticket
+            for step in leaves(args):
+                if self.operations(step).isdisjoint(keys):
+                    continue
+                if step['kind'] in ('type','visual_type','chat_draft'):
+                    from keyboard_sequence import editable,field_value
+                    # A sequence could move focus before typing. Require one
+                    # isolated write to the original, demonstrably empty field.
+                    missing=False
+                    if original is not None and args['kind']=='type' and driver is not None:
+                        try:
+                            field=editable(driver,target[0])
+                            missing=field==original and field_value(driver,field)==''
+                        except Exception:
+                            pass
+                    if not missing:
+                        return 'Uncertain typing. Inspect the original field. Cannot verify the text is absent.'
+        return tokens
+
+    def supersede(self,ticket,args):
+        # Reusing one shortcut from a partially delivered plan must not
+        # clear the other receipts (especially text or submission).
+        kind,target,turn,keys=self.receipts[ticket]
+        rest=keys-self.operations(args)
+        if rest:
+            self.receipts[ticket]=kind,target,turn,rest
+        else:
+            self.retire(ticket)
 
     def retire(self, ticket):
         self.interrupted.pop(ticket,None)
@@ -368,7 +377,6 @@ class Goal:
         self.reminded = False
         self.repair = False
         self.progress = ''
-        self.new_request = self.retry_prompt = None
         self.signal = 'unknown'
         self.conflict = False
         self.conflict_turn = None
@@ -377,8 +385,6 @@ class Goal:
 
     def begin(self, turn):
         if self.turn != turn:
-            if self.new_request not in ('confirm click','confirm return'):
-                self.retry_prompt = None
             self.points.clear()
             self.selection_sent = self.selection_seen = self.reminded = False
         if self.turn is not None and self.turn!=turn:
@@ -415,9 +421,8 @@ class Goal:
                 r"|\byou (?:misspelled|misspelt|missed (?:one|another))\b|\b(?:typo|misspelling|spelling error) (?:is )?(?:remains|still|in the draft)\b",text,re.I):
             self.repair=True
 
-    def heard(self, signal, words=''):
+    def heard(self, signal):
         self.signal = signal
-        self.new_request = recovery_request(words) if signal=='unknown' else None
 
     def result(self, kind, outcome, finished):
         # A clip can be stopped while another objective is still unfinished.
@@ -483,9 +488,10 @@ class Goal:
         if self.repair:
             hint += ' A reported draft error is unresolved. Verify and correct it before finishing. Do not send.'
         if self.receipts:
-            kind = next(reversed(self.receipts.values()))[0]
-            hint += (' Prior attempt: '+kind+' unconfirmed. Never retry automatically. '
-                     'Inspect first. A separate new command needs a fresh view. Continue independent work.')
+            for ticket,(kind,target,turn,_) in list(self.receipts.items())[-4:]:
+                operation=self.interrupted.get(ticket,(kind,))[0]
+                hint+=f' Unknown result of {operation} in process/window {target}.'
+            hint+=' Inspect the fresh image. Never replay automatically. For a new request decide what is still needed.'
         if self.conflict:
             hint += ' An assistant stop reply conflicted with the conversation. Recheck user intent once.'
         if self.note:

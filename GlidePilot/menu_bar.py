@@ -42,6 +42,7 @@ class State:
     detail: str
     primary: str
     mic: str = ''
+    query: str = ''
 
 
 SHORT_STATUS = {
@@ -95,6 +96,8 @@ def state(p):
         return State('Ending…', '', '')
     if p.testing:
         return State('Demo test' if p.rehearsing else 'API test', 'Mic off', 'End test')
+    query=getattr(p,'search_query','')
+    if not isinstance(query,str):query=''
     if getattr(p,'command',False) is True:
         title = p.live_status
         if title not in ('Listening', 'Working', 'Speaking'):
@@ -107,7 +110,7 @@ def state(p):
             elif isinstance(p.activity, tuple) and now < p.activity[1]:
                 title = SHORT_STATUS.get(p.activity[0], title)
         detail = ('' if title in ('Starting…','Listening') else 'Mic off · ') + mode
-        return State(title, detail, 'Cancel')
+        return State(title, detail, 'Cancel',query=query)
     muted = p.source is not None and p.source.mic.muted
     title = 'Mic muted' if muted else p.live_status
     if title not in ('Listening', 'Working', 'Speaking', 'Mic muted', 'Local navigation'):
@@ -126,7 +129,8 @@ def state(p):
         mode += ' · REC'
     elif not p.local and p.fees['text'].startswith('$2 alert'):
         mode += ' · $2 alert'
-    return State(title, mode, 'End & mute', ('Unmute mic' if muted else 'Mute mic') if p.source else '')
+    return State(title, mode, 'End & mute', ('Unmute mic' if muted else 'Mute mic') if p.source else '',
+                 query)
 
 
 class GPControlPanel(A.NSPanel):
@@ -284,6 +288,8 @@ class Controls:
     def update(self, s, visible, disclosure):
         idle = s.primary == 'Start'
         left = 112 if idle else 152
+        if s.query:
+            left += min(340, max(0,visible[2]-400))
         right = left + (116 if s.mic else 0)
         width = right + (80 if idle else 114 if s.primary else 0) + 6
         frame = placement(visible, width, self.position)
@@ -292,7 +298,9 @@ class Controls:
             self.frame = frame
         if self.last != (s, disclosure):
             self.last = (s, disclosure)
-            self.title.setStringValue_(s.title)
+            self.title.setFrame_(A.NSMakeRect(41,22,max(68,left-44),16))
+            self.title.setStringValue_('Search · '+s.query if s.query else s.title)
+            self.title.setToolTip_(s.query or s.title)
             self.detail.setStringValue_(s.detail)
             self.title.setTextColor_(color('FFCA84' if s.title == 'Mic muted' else 'F5F9FF'))
             self.detail.setTextColor_(color('FFACA1' if 'REC' in s.detail or 'alert' in s.detail else 'A9C0D5'))
@@ -310,6 +318,63 @@ class Controls:
                             '491D1A', s.primary)
         if not self.window.isVisible():
             self.window.orderFrontRegardless()
+
+
+class ConsentPanel:
+    """A review click must leave the target app and its edit focus in place."""
+    button = Controls.button
+
+    def __init__(self, title, detail, allow):
+        self.target = GPMenuTarget.alloc().init()
+        self.target.pending = deque()
+        self.target.session = None
+        x,y,w,h = bounds(A.NSScreen.mainScreen().visibleFrame())
+        width = min(520, w-24)
+        caption = A.NSTextField.wrappingLabelWithString_(detail)
+        caption.setFont_(A.NSFont.systemFontOfSize_(14))
+        caption.setTextColor_(color('F5F9FF'))
+        caption.setMaximumNumberOfLines_(0)
+        caption.setLineBreakMode_(A.NSLineBreakByCharWrapping)
+        lines = caption.cell().cellSizeForBounds_(A.NSMakeRect(0,0,width-36,2000))
+        height = max(142,math.ceil(lines.height)+107)
+        if width < 390 or height > h-90:
+            raise ValueError('Review does not fit on this display')
+        frame = A.NSMakeRect(x+(w-width)/2,y+h-height-70,width,height)
+        mask = A.NSWindowStyleMaskNonactivatingPanel | A.NSWindowStyleMaskBorderless
+        panel = self.window = GPControlPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            frame, mask, A.NSBackingStoreBuffered, False)
+        panel.setReleasedWhenClosed_(False)
+        panel.setHidesOnDeactivate_(False)
+        panel.setFloatingPanel_(True)
+        panel.setLevel_(A.NSStatusWindowLevel-1)
+        panel.setAnimationBehavior_(A.NSWindowAnimationBehaviorNone)
+        panel.setCollectionBehavior_(A.NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                     A.NSWindowCollectionBehaviorFullScreenAuxiliary)
+        panel.setBackgroundColor_(color('101A28'))
+        panel.setHasShadow_(True)
+        self.body = panel.contentView()
+        heading = A.NSTextField.labelWithString_(title)
+        heading.setFrame_(A.NSMakeRect(16,height-35,width-32,22))
+        heading.setTextColor_(color('68E5C6'))
+        heading.setFont_(A.NSFont.systemFontOfSize_weight_(14,A.NSFontWeightSemibold))
+        caption.setFrame_(A.NSMakeRect(18,57,width-36,height-98))
+        self.body.addSubview_(heading)
+        self.body.addSubview_(caption)
+        for name, text, bg, fg, left in (
+                ('deny','Cancel','2B3C50','F5F9FF',16),
+                ('allow',allow,'68E5C6','092A27',width-154)):
+            button = self.button(name,bg,fg)
+            button.setTitle_(text)
+            button.setFrame_(A.NSMakeRect(left,12,138,32))
+        panel.orderFrontRegardless()
+
+    def poll(self):
+        if self.target.pending:
+            return self.target.pending.popleft()[0]=='allow'
+
+    def close(self):
+        self.window.orderOut_(None)
+        self.window.close()
 
 
 class MenuBar:
