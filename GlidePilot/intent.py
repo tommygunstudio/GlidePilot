@@ -57,12 +57,12 @@ def complaint(value):
 
 MIC = r'mute(?: (?:the |my |your )?(?:mic|microphone|yourself))?'
 DISCONNECT = re.compile(
-    r'(?:(?:yes|yeah|yep|alright|right|great|thanks|thank you|im done|thats all|ok|okay|please|now|'
-    r'glidepilot|glide pilot|can you|could you|would you|just|you can|you may|go ahead and) )*'
+    r'(?:(?:yes|yeah|yep|alright|right|great|cool|perfect|so|hey|thanks|thank you|im done|thats all|ok|okay|please|now|'
+    r'glidepilot|glide pilot|computer|can you|could you|would you|just|you can|you may|go ahead and) )*'
     r'(?:(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
     r'(?:stop|end|finish) (?:the |this )?(?:live )?session)(?: and '+MIC+r')?|'
     r'stop listening|and mute|(?:end and )?'+MIC+r')'
-    r'(?: now| please| thanks| thank you)*')
+    r'(?: now| please| thanks| thank you| glidepilot| glide pilot| computer)*')
 
 
 def end_sharing(value):
@@ -75,6 +75,7 @@ class VoiceEnd:
 
     def __init__(self):
         self.words = ''
+        self.long = False
         self.due = None
 
     def hear(self, delta, now, last, speaker_changed):
@@ -83,17 +84,27 @@ class VoiceEnd:
         gap = now-last if last is not None else float('inf')
         if gap >= 2.55:
             self.words = ''
-        elif self.words is not None and self.due is None and (gap >= self.QUIET or speaker_changed):
+            self.long = False
+        elif self.due is None and (gap >= self.QUIET or speaker_changed):
             if not re.search(r'\b(?:dont|not|never|type|write|say|repeat|called|to|how do i|end|stop|and)$',
                              plain(self.words)):
                 self.words = ''
+                self.long = False
         self.due = None
-        if self.words is None or len(self.words)+len(delta)>512:
-            self.words = None
-            return
-        self.words += delta
-        if end_sharing(self.words):
+        # An oversized burst cannot match, but keep its tail so that the next
+        # pause can start a new one and a trailing "don't" is still seen.
+        self.long |= len(self.words)+len(delta)>512
+        self.words = (self.words+delta)[-512:]
+        self.arm(now)
+
+    def arm(self, now, request=None):
+        # A delegation can arrive while the transcript is still settling.
+        # Never match just the worker's suffix or prolong an existing timer.
+        if request and not self.words and not self.long and end_sharing(request):
+            self.words = request
+        if self.due is None and not self.long and end_sharing(self.words):
             self.due = now+self.QUIET
+        return self.due is not None
 
 
 SETTING_REPLY = re.compile(
@@ -154,7 +165,7 @@ class Attention:
                           'click press tap double right select open close find search choose read scroll '
                           'copy paste type write edit change move drag undo redo check look start resume '
                           'continue cancel pause mute end keep leave repeat try switch toggle enable disable '
-                          'use make tell give take compare describe summarize summarise get bring grab').split())
+                          'use make tell give take compare describe summarize summarise get bring grab reply respond answer draft send add launch').split())
     COMMON = frozenset(('please can could would will should do did how what where why when were'
                         ' yes no now you i just then also and or okay ok right yeah actually so'
                         ' instead first next wait stop dont never not lets hey hi hello sorry thanks'
@@ -164,7 +175,7 @@ class Attention:
         r'\b(?:i (?:was|am) (?:just )?(?:talking|speaking) to (?:someone|somebody|him|her|them|my|the)|'
         r'i (?:wasnt|am not) (?:talking|speaking) to you|not talking to you|that wasnt for you|'
         r'you werent supposed to hear|im (?:talking|speaking) to (?!you\b|glide ?pilot\b|the computer\b)|'
-        r'(?:he|she|they) (?:just )?(?:said|says|asked|told me)|i told (?:him|her|them) to)\b|'
+        r'i told (?:him|her|them) to)\b|'
         r'^(?:(?:hey|hi|hello|okay|thanks|sorry) )?(?:honey|sweetheart|darling|babe|love|mum|mom|dad|kids|guys|team|everybody|siri|alexa)\b|'
         r'^(?:(?:hi|hey|hello|ok|okay) )?(?:(?:can|could|will|would) you (?:please )?)?(?:pass (?:me |the )|'
         r'(?:get|grab|bring) (?:that\b|(?:me|us) (?:the |a |some )?(?:salt|water|coffee|food|drink|keys))|'
@@ -172,8 +183,13 @@ class Attention:
         r'(?:close|shut|open) the (?:door|fridge)|what (?:do|would) you (?:want|like) for |'
         r'are you (?:coming|hungry|ready to leave)|ill (?:be right back|call you|see you)|'
         r'who are you talking to|did you (?:eat|feed|pick up)|how was your day)\b')
+    REPORTED = re.compile(r'\b(?:he|she|they) (?:just )?(?:said|says|asked|told me)\b')
+    # Reported speech inside a request is content, not a side conversation.
+    REQUEST = re.compile(r'^(?:(?:hey|ok|okay|please|now|and|then|can you|could you|would you|will you) )*'
+                         r'(?:'+'|'.join(sorted(COMMANDS))+r'|what|when|where|how|why|which|go)\b')
     RETURN = re.compile(r'^(?:(?:ok|okay|please|now|actually|can you|could you|would you) )*'
-                        r'(?:(?:check|look|open|show|go to) (?:in )?(?:the )?(?:system settings|settings|preferences)|'
+                        r'(?:scroll (?:up|down)|why (?:are you not|arent you) (?:answering|listening|responding)|'
+                        r'(?:check|look|open|show|go to) (?:in )?(?:the )?(?:system settings|settings|preferences)|'
                         r'(?:clear|remove) (?:the |my )?(?:circle|arrow|annotations?|overlay)|'
                         r'(?:open|launch|switch to) (?!it\b|that\b|this\b|the\b|my\b|your\b)\w{3,}|'
                         r'search (?:the web|online)|(?:point to|circle|highlight|annotate|draw an arrow to) '
@@ -212,7 +228,8 @@ class Attention:
         # transcripts often contain contractions like "okay, it's open".
         named = (name and name[1] not in self.COMMON and
                  re.search(r'(?<![\w’\x27])'+re.escape(name[1])+r'\s*[,!:]', self.burst, re.I))
-        aside=self.SIDE.search(words) or named or other
+        aside=(self.SIDE.search(words) or named or other or
+               self.REPORTED.search(words) and not self.REQUEST.match(words))
         if not safety and re.search(r'\b(?:not talking to you|wasnt (?:for|talking to) you|talking to someone else)\b',words):
             self.quiet=True
             return None

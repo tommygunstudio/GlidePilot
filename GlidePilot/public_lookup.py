@@ -68,6 +68,26 @@ FOLLOW = re.compile(r'^(?:and |but |so )?(?:what about|how about|what time|what 
 RETRY = re.compile(r'\b(?:google (?:it|that)|search (?:online|google|the web)|why (?:arent|didnt) you (?:search|brows)|'
                    r'do a search (?:in|on) google|try again|check again|please verify that)\b')
 PERSONAL_FOLLOW = re.compile(r'^(?:(?:and|but|so) )?(?:what about |how about |check )?(?:mine|my (?:usage|account|limit|timer|reset)|for me)\b')
+# A time reference can qualify any question, including one about a private
+# conversation. Infer a public subject or public intent independently of time.
+WEB_REQUEST = re.compile(r'\b(?:(?:search|check|research|find|find out|look (?:it |that )?up) online|'
+                         r'(?:search|look (?:it |that )?up) (?:in|on) (?:the )?(?:web|internet|google)|search google|'
+                         r'(?:search|check|browse) (?:the )?(?:web|internet)|web search|google (?:it|that))\b')
+LOCAL_CONTEXT = re.compile(
+    r'\b(?:staff list|meetings?|appointments?|contracts?|colleagues?|replies|reply|tabs?|threads?|'
+    r'terminal|chats?|spreadsheets?|workbooks?|documents?|workspaces?|notifications?|'
+    r'(?:this|that|current|active) (?:page|app|window|report|list)|'
+    r'(?:in|on|from|inside) (?:the |this |that )?(?:[\w-]+ ){0,2}(?:list|sheet|table|doc|page|'
+    r'app|window|slide|presentation|report|dashboard|sidebar)|'
+    r'(?:did|has|does) \w+ (?:say|said|ask|tell|send|write|mention)|'
+    r'(?:did|do|will|am|can|should) i\b|'
+    r'i (?:have|had|sent|got|wrote|received|said|did)|we (?:have|had|sent|did|discussed)|you sent|you said|told me|sent me)\b')
+PUBLIC_SUBJECT = re.compile(
+    r'\b(?:weather|news|headlines|forecast|exchange rates?|stock market|sunrise|sunset|eclipses?|'
+    r'sports?|match|game|tournament|election|standings|scores?|results of the (?:race|final)|'
+    r'who (?:won|scored|is winning)|world record|box office|public holiday)\b')
+TIME_FOLLOW = re.compile(r'(?:(?:and|but|so) )?(?:what about |how about )?'
+                         r'(?:today|tomorrow|tonight|yesterday|this week|next week|that|then|now)')
 RESET = re.compile(r'\b(?:stop|cancel|forget (?:it|that)|never mind|new topic|mute)\b')
 MAX_SEARCHES = 2
 RELEASE = re.compile(r'\b(?:release(?:d)?|version|launch(?:ed)?|came out|come out)\b',re.I)
@@ -120,6 +140,10 @@ PRODUCTS = {**search_speech.NAMES, 't3 code':'T3 Code','t 3 code':'T3 Code',
             't three code':'T3 Code','claude code':'Claude Code','vs code':'VS Code',
             'visual studio code':'Visual Studio Code','outlook':'Outlook'}
 PRODUCT = '('+'|'.join(map(re.escape, sorted(PRODUCTS,key=len,reverse=True)))+')'
+
+
+# Ambiguous product words still work in explicit version questions.
+PUBLIC_PRODUCTS = PRODUCTS.keys() - set('go windows swift rust ruby react safari blender chrome outlook java'.split())
 
 
 def capability(words):
@@ -258,7 +282,12 @@ class Topic:
                          else 'release notes and maintainer discussions')
                 query = base+' — check '+focus
             return ('private','') if unsafe(query) else ('public',query)
+        explicit = DIRECT.search(words) and WEB_REQUEST.search(words)
         question = capability(words)
+        sender = re.search(r'\b(?:latest|news|updates?) from (\w+)',words)
+        if not question and not explicit and (LOCAL_CONTEXT.search(words) or
+                sender and sender[1] not in PUBLIC_PRODUCTS and sender[1]!='the'):
+            return '', ''
         if not question and ACTION.search(words):
             return '', ''
         question = question or provider_question(words)
@@ -284,20 +313,25 @@ class Topic:
         # Do not turn local display, account or personal-data requests into searches.
         if re.search(r'\b(?:my|our|mine|screen|selected|on here|in this|this window|this app|'
                      r'folder|files?|desktop|system settings|last conversation|logs?|account)\b',words):
-            return ('private','') if DIRECT.search(words) else ('','')
+            return ('private','') if explicit else ('','')
         release = (RELEASE.search(words) and (search_speech.VERSION.search(raw) or
                     any(part in search_speech.NAMES for part in words.split())))
         availability = re.fullmatch(
             r'(?:is there|does \w+ have) (?:a |an )?(?:[\w-]+ ){0,4}app for (?:mac|macos|windows|iphone|ipad|android)', words)
-        direct = (DIRECT.search(words) or RESEARCH_QUESTION.match(words) or availability or (FRESH.search(words) or release) and ASK.search(words)
-                  or release and re.match(r'^(?:please )?find (?:the )?release date\b',words))
-        more = self.saved and (FOLLOW.search(words) or RETRY.search(words))
+        subject = PUBLIC_SUBJECT.search(words)
+        public = subject or not PUBLIC_PRODUCTS.isdisjoint(words.split()) or AUTH_TOPIC.search(words)
+        direct = (explicit or availability or release and (ASK.search(words) or
+                  re.match(r'^(?:please )?find (?:the )?release date\b',words)) or
+                  public and (DIRECT.search(words) or RESEARCH_QUESTION.match(words) or
+                              ASK.search(words) and (FRESH.search(words) or subject)))
+        more = self.saved and (FOLLOW.fullmatch(words) or TIME_FOLLOW.fullmatch(words)
+                               or RETRY.fullmatch(words) or public and FOLLOW.match(words))
         if self.last_question(raw):
             return 'product', ''
         if not (direct or more):
             return '', ''
         if unsafe(raw):
-            return 'private', ''
+            return ('private','') if explicit else ('','')
         if UNFINISHED.search(words) or words in ('search the web','search online','look up','check online'):
             return 'incomplete', ''
         if more:

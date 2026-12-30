@@ -1621,6 +1621,7 @@ class DesktopSource:
                 self.return_cancelled(item['call_id'])
             return
         kind=None
+        replacing=None
         overview=False
         image_event=None
         args=None
@@ -1731,11 +1732,17 @@ class DesktopSource:
                                      'Inspect the current state. Do not toggle selected items or submit.')
                     return
                 if effect and self.goal.repeated(args,self.view):
-                    self.log('goal.repeat',generation=gen,kind=kind,reason='uncertain')
-                    self.return_tool(c,item['call_id'],seq,'blocked',
-                                     'This operation has an uncertain outcome in this window. Inspect it '
-                                     'without repeating it. Other operations remain available.')
-                    return
+                    view = self.view
+                    routine = False
+                    if goal_context.recovery_kind(args) in ('click','return'):
+                        routine = await asyncio.to_thread(action_sequence.routine_recovery,self,view,args)
+                        if not current() or self.view is not view:
+                            return
+                    replacing = self.goal.recover(args,view,gen,routine)
+                    if isinstance(replacing,str):
+                        self.log('goal.repeat',generation=gen,kind=kind,reason='uncertain')
+                        self.return_tool(c,item['call_id'],seq,'blocked',replacing)
+                        return
             if kind in ('goal_check','recall_history','project_lookup','project_note'):
                 # No input. Only an explicit observation requests a screen image.
                 if kind in ('project_note','project_lookup'):
@@ -1907,7 +1914,8 @@ class DesktopSource:
                         # and reading have their own finer-grained receipt locks.
                         reserve=(self.goal and kind not in goal_context.READ_ONLY and not self.live_review
                                  and kind not in ('chat_check','chat_send','chat_prepare','chat_draft','stop_recording'))
-                        ticket=self.goal.reserve(args,self.view,self.input_turn) if reserve else None
+                        dispatched_turn=self.input_turn
+                        ticket=self.goal.reserve(args,self.view,dispatched_turn) if reserve else None
                         try:
                             if self.live_review and kind=='scroll':
                                 import navigation
@@ -1915,8 +1923,14 @@ class DesktopSource:
                             else:
                                 result=await asyncio.to_thread(self.controls.run,args,cancel,c.deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
-                            if ticket and (isinstance(result,visual.NotDispatched) or (current() and not uncertain)):
-                                self.goal.receipts.pop(ticket,None)
+                            if ticket:
+                                skipped = isinstance(result,visual.NotDispatched)
+                                if replacing and not skipped:
+                                    self.goal.retire(replacing)
+                                if skipped or (current() and not uncertain):
+                                    self.goal.retire(ticket)
+                                elif dispatched_turn!=self.input_turn:
+                                    self.goal.interrupted_result(ticket,args)
                         finally:
                             self.live_review=False
                     if not host.WINDOWS and 'No action authorized.' in result and self.visual:

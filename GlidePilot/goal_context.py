@@ -24,7 +24,6 @@ SHARED = (
     'Distinguish GlidePilot software from the underlying model. Only hand off to Codex, edit, install or '
     'deploy as authorized. Give a plan when asked. ')
 VOICE = (
-    'For “yeah, end and mute” or “thanks, end the session” delegate end_sharing, never just stop_task. '
     'For “undo that” after a draft edit delegate chat_undo. '
     'Pass the goal, limits, progress and latest correction to each fresh delegation. '
     'A short answer like "in Codex" resolves the destination of the previous request. '
@@ -110,12 +109,48 @@ def reversal(text):
         r'(?: sorry(?: for the confusion)?)?', plain(text)))
 
 
+NAVIGATION = {'cmd+w','cmd+t','cmd+r','cmd+[','cmd+]','ctrl+tab','ctrl+shift+tab'}
+RISK = re.compile(r'\b(?:send|submit|delete|remove|trash|erase|confirm|sign|order|purchase|buy|pay|'
+                  r'payment|checkout|transfer|subscribe|bank|paypal|messages?|mail|email|outlook|'
+                  r'gmail|slack|teams|chat|whatsapp|telegram|signal|discord|messenger)\b',re.I)
+
+
+def recovery_kind(args):
+    """Only single operations. A compound plan may have partially succeeded."""
+    if args['kind']=='click':
+        return 'click'
+    if args['kind']=='key':
+        chord=args['text'].lower()
+        if chord in NAVIGATION:
+            return 'navigation'
+        if chord in ('enter','return'):
+            return 'return'
+
+
+def recovery_request(words):
+    # Derived from the whole local utterance, never a tool argument or a
+    # truncated transcript. Retain only a category, no spoken content.
+    words=re.sub(r'^(?:(?:hey|glide ?pilot|computer|please|now|can you|could you|okay) )*','',plain(words))
+    if words in ('confirm click','confirm return'):
+        return words
+    if re.search(r'\b(?:again|retry|repeat|dont|not|never)\b',words):
+        return
+    if re.match(r'^(?:click|tap|select|choose)\b',words):
+        return 'click'
+    if re.match(r'^(?:(?:press|hit|use) (?:the )?)?(?:return|enter)(?: key)?(?: please)?$',words):
+        return 'return'
+    if re.match(r'^(?:close|go back|go forward|navigate|reload|refresh|switch|next tab|previous tab|'
+                r'open (?:a |another )?new tab|go to (?:the )?(?:next|previous) (?:tab|page)|do that navigation|press (?:command|cmd))\b',words):
+        return 'navigation'
+
+
 class Goal:
     """Keep a model-written checkpoint separate from physical worker lifetimes."""
     def __init__(self):
         # Receipts outlive workers and conversation resets. A new sentence,
         # a stop, or a fresh picture cannot prove that a native call failed.
         self.receipts = {}
+        self.interrupted = {}
         self.reset()
 
     @staticmethod
@@ -179,13 +214,58 @@ class Goal:
         self.receipts[token] = (args['kind'], self.target(view), turn, operations)
         return token
 
-    def repeated(self, args, view):
-        if not self.receipts:
-            return False
+    def overlaps(self, args, view):
         target = self.target(view)
         operations = self.operations(args)
-        return any((prior is None or target is None or prior == target) and not operations.isdisjoint(keys)
-                   for _,prior,_,keys in self.receipts.values())
+        return [token for token,(_,prior,_,keys) in self.receipts.items()
+                if (prior is None or target is None or prior == target) and not operations.isdisjoint(keys)]
+
+    def repeated(self, args, view):
+        return bool(self.receipts and self.overlaps(args,view))
+
+    def interrupted_result(self, ticket, args):
+        # Only after the native call actually returned. Unfinished workers,
+        # writes, submissions and compound actions keep their original lock.
+        kind = recovery_kind(args)
+        if kind:
+            self.interrupted[ticket] = kind,time.monotonic()
+
+    def recover(self, args, view, generation, routine=False):
+        """Return a blocker or the receipt that a new dispatch can supersede."""
+        blocked = ('This operation has an uncertain outcome in this window. Inspect it '
+                   'without repeating it. Other operations remain available.')
+        tokens = self.overlaps(args,view)
+        if len(tokens)!=1 or tokens[0] not in self.interrupted:
+            return blocked
+        ticket = tokens[0]
+        kind,finished = self.interrupted[ticket]
+        _,target,turn,_ = self.receipts[ticket]
+        now = time.monotonic()
+        if (not target or self.target(view)!=target or self.turn==turn or view.generation!=generation
+                or view.captured<=finished or now-view.captured>12 or kind!=recovery_kind(args)):
+            return blocked
+        if kind=='navigation':
+            if self.new_request!=kind:
+                return blocked
+        elif not (routine and self.new_request==kind):
+            stamp = self.stamp(view)
+            if not stamp:
+                return blocked
+            if self.new_request==kind:
+                self.retry_prompt = ticket,stamp,self.turn,now
+                return ('The previous '+kind+' may have succeeded. Check the outcome and ask the user '
+                        'to say “Confirm '+kind+'” only if they want this input on the current screen.')
+            if self.new_request!='confirm '+kind or not self.retry_prompt:
+                return blocked
+            token,seen,asked,when = self.retry_prompt
+            if token!=ticket or seen!=stamp or asked==self.turn or now-when>45:
+                return blocked
+        self.retry_prompt = self.new_request = None
+        return ticket
+
+    def retire(self, ticket):
+        self.interrupted.pop(ticket,None)
+        self.receipts.pop(ticket,None)
 
     def offered(self, text, view):
         self.question = None
@@ -288,6 +368,7 @@ class Goal:
         self.reminded = False
         self.repair = False
         self.progress = ''
+        self.new_request = self.retry_prompt = None
         self.signal = 'unknown'
         self.conflict = False
         self.conflict_turn = None
@@ -296,6 +377,8 @@ class Goal:
 
     def begin(self, turn):
         if self.turn != turn:
+            if self.new_request not in ('confirm click','confirm return'):
+                self.retry_prompt = None
             self.points.clear()
             self.selection_sent = self.selection_seen = self.reminded = False
         if self.turn is not None and self.turn!=turn:
@@ -332,8 +415,9 @@ class Goal:
                 r"|\byou (?:misspelled|misspelt|missed (?:one|another))\b|\b(?:typo|misspelling|spelling error) (?:is )?(?:remains|still|in the draft)\b",text,re.I):
             self.repair=True
 
-    def heard(self, signal):
+    def heard(self, signal, words=''):
         self.signal = signal
+        self.new_request = recovery_request(words) if signal=='unknown' else None
 
     def result(self, kind, outcome, finished):
         # A clip can be stopped while another objective is still unfinished.
@@ -400,8 +484,8 @@ class Goal:
             hint += ' A reported draft error is unresolved. Verify and correct it before finishing. Do not send.'
         if self.receipts:
             kind = next(reversed(self.receipts.values()))[0]
-            hint += (' Prior attempt: '+kind+' unconfirmed. Never repeat that operation. '
-                     'Inspect its result if relevant. Continue independent work.')
+            hint += (' Prior attempt: '+kind+' unconfirmed. Never retry automatically. '
+                     'Inspect first. A separate new command needs a fresh view. Continue independent work.')
         if self.conflict:
             hint += ' An assistant stop reply conflicted with the conversation. Recheck user intent once.'
         if self.note:

@@ -335,6 +335,7 @@ class Call:
                         if delta is None:
                             if not was_quiet:
                                 self.log('speech.aside')
+                                self.report('aside',True)
                                 self.source.speaker.interrupt()
                                 # An early delegation may have claimed an incomplete prefix.
                                 if self.last_who=='input' and getattr(self.source,'last_input',None) is not None and (
@@ -343,6 +344,7 @@ class Call:
                             return
                         if was_quiet:
                             self.log('speech.addressed')
+                            self.report('aside',False)
                             self.last_who=None
                             self.caption=''
                             self.input_tail=''
@@ -375,7 +377,7 @@ class Call:
                           or bool(re.search(r'\b(?:stop|cancel|pause|mute)\s*[.!]?$',self.input_tail,re.I)))
                     if goal:
                         signal=cue(self.input_tail)
-                        goal.heard(signal)
+                        goal.heard(signal,self.voice_end.words if self.voice_end and not self.voice_end.long else '')
                         if not before and not speaker_changed:
                             goal.question=None
                         goal.response(self.input_tail)

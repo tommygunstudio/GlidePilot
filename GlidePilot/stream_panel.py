@@ -1064,6 +1064,8 @@ class StreamPanel:
     def show_status(self,title):
         self.live_status=title
         muted=bool(self.mute_badge.place_info())
+        if not muted and getattr(self,'aside',False) is True:
+            title='Say “GlidePilot”'
         if muted and title=='Listening':
             title='Local navigation' if self.local else 'Sharing'
         self.state.configure(text=title)
@@ -1095,6 +1097,7 @@ class StreamPanel:
 
     def lock(self,busy):
         self.activity=None
+        self.aside=False
         self.live_status='Connecting…'
         self.render_mic(False)
         if busy:
@@ -1440,6 +1443,9 @@ class StreamPanel:
                 self.state.configure(text='Ending session…')
             if k=='shutdown':
                 self.shutdown_verified=v
+            if k=='aside' and self.stop and not self.stop.is_set():
+                self.aside=v
+                self.show_status(self.live_status)
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
                 # The command reader reports Listening and Working at the actual

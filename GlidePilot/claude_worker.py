@@ -525,8 +525,13 @@ class ClaudeWorker:
                 c.log('delegation.stale', generation=s.generation)
                 return
             if end_sharing(self.request):
-                # Live owns the local disconnect even if no delegation arrives.
-                # Never spend an extra model call to approve or narrate it.
+                # Reconcile against the complete local utterance. A worker may
+                # have heard only the last part of "don't ... end and mute".
+                if c.voice_end and c.voice_end.arm(time.monotonic(),self.request):
+                    s.speaker.interrupt()
+                else:
+                    c.log('session.end_unconfirmed')
+                    c.report('blocked', 'Still sharing. Say “End and mute” on its own to disconnect.')
                 return
             if s.goal and cue(self.request) == 'stop':
                 # Pass the full request for interpretation. The leading word

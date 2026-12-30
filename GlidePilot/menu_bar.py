@@ -118,6 +118,8 @@ def state(p):
             title = reveal
         elif isinstance(p.activity,tuple) and time.monotonic()<p.activity[1]:
             title = SHORT_STATUS.get(p.activity[0],title)
+    if not muted and getattr(p,'aside',False) is True:
+        title = 'Say “GlidePilot”'
     if p.local:
         mode = 'Local'
     if p.clip_name:
