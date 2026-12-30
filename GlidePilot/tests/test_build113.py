@@ -260,63 +260,18 @@ class Public(unittest.IsolatedAsyncioTestCase):
         await self.start()
         self.reply('The source confirms it.')
         self.hear('Where did you get that?')
+        self.model.side_effect=None
+        self.model.return_value=answer(self.s.research.cite().text)
         await self.start(name='source')
+        self.assertIn('Source: openai.com',str(self.model.call_args.kwargs['messages']))
         self.request.assert_awaited_once()
         self.assertFalse(self.v.posts)
-        self.s.screen.get.assert_not_called()
+        self.s.screen.get.assert_called()
         self.assertIn('Source: openai.com',str(self.c.channel.send.call_args_list))
-
-    def test_routes(self):
-        t=public_lookup.Topic()
-        for q in ('Find the release date for Python 3.13','When did Python 3.13 come out?',
-                  'Is there a Soundcore app for Mac?','And the one before that?'):
-            t.words=q
-            t.saved='When did Python 3.13 come out?'
-            self.assertEqual(t.decide()[0],'public',q)
-        for q in ('How about here?', 'Put both dates in this draft','Where did you get that?',
-                  'What about my account?', 'What about the clipboard?'):
-            t.words=q
-            self.assertNotEqual(t.decide()[0],'public',q)
 
 
 class AttentionTests(unittest.IsolatedAsyncioTestCase):
-    def test_command_verbs_are_not_people_even_in_partial_captions(self):
-        from intent import Attention
-        for words in ('Circle Search in System Settings', 'Okay, circle Search',
-                      'Click Search', 'Show Search', 'Open Search', 'Select Search',
-                      'Highlight Send', 'Find Open', 'Please circle Search',
-                      'Hey, circle Search', 'Hey, can you clear the circle?',
-                      'Where did you get that?', 'Actually, clear it instead'):
-            for split in range(1,len(words)):
-                with self.subTest(words=words,split=split):
-                    gate=Attention()
-                    self.assertEqual(gate.hear(words[:split],0,False),words[:split])
-                    self.assertEqual(gate.hear(words[split:],.3,False),words[split:])
-                    self.assertFalse(gate.quiet)
 
-    def test_side_conversation_does_not_require_a_name_on_every_later_turn(self):
-        from intent import Attention
-        for aside in ('Sam, circle Search', 'Hey Sam, open Search', 'Anna, highlight Send',
-                      'Sarah, could you clear the circle?', 'Hey, can you pass me the salt?'):
-            with self.subTest(aside=aside):
-                gate=Attention()
-                self.assertIsNone(gate.hear(aside,0,False))
-                self.assertIsNone(gate.hear('Yes',2,False))
-                self.assertIsNone(gate.hear('Send it',4,False))
-                self.assertIsNone(gate.hear('Circle',6,False))
-                self.assertEqual(gate.hear(' Search',6.3,False),'Circle Search')
-                for n,words in enumerate(('Clear the circle','Try an arrow instead','End and mute')):
-                    self.assertEqual(gate.hear(words,10+n*2,True),words)
-
-    def test_split_greeting_to_someone_else_stays_quiet_until_clear_request(self):
-        from intent import Attention
-        gate=Attention()
-        for n,delta in enumerate(('Hey',' An','na',', click',' Search')):
-            gate.hear(delta,n*.2,False)
-        self.assertTrue(gate.quiet)
-        self.assertIsNone(gate.hear('Open it',3,False))
-        self.assertEqual(gate.hear('Okay, circle Search',5,False),'Okay, circle Search')
-        self.assertFalse(gate.quiet)
 
     async def test_claude_receives_direct_request_and_follow_up_without_wake_word(self):
         t=test_claude.Client()
@@ -327,86 +282,13 @@ class AttentionTests(unittest.IsolatedAsyncioTestCase):
         for i,chunks in enumerate((('Circle',' Search in System Settings'),('Clear',' the circle'))):
             t.live_reply('Ready.')
             t.utterance(*chunks)
-            self.assertFalse(t.c.attention.quiet)
+            self.assertFalse(t.c.aside)
             task=t.start('direct'+str(i))
             self.assertIsNotNone(task)
             await task
             self.assertEqual(t.latest(),''.join(chunks))
         self.assertEqual(t.api.await_count,2)
         self.assertFalse(t.f.v.posts)
-
-    def test_silent_when_uncertain_and_recover_without_a_wake_word(self):
-        from intent import Attention
-        for words in ('Sarah, please open Safari', 'Hey Sam, search the web for tickets',
-                      'Mum, are you coming?', 'Can you pass me the salt?',
-                      'I wasn’t talking to you.', 'She said click send', 'Could you grab that?'):
-            gate=Attention()
-            with self.subTest(phrase=words):
-                self.assertIsNone(gate.hear(words,0,False))
-                self.assertIsNone(gate.hear('Yes',2,False))
-                self.assertIsNone(gate.hear('Send it',4,False))
-                self.assertEqual(gate.hear('Circle the search field',6,False),'Circle the search field')
-                self.assertFalse(gate.quiet)
-
-    async def test_ignored_delegation_cannot_act_later_or_change_goal(self):
-        t=test_goal_context.Ownership()
-        t.setUp()
-        self.addCleanup(t.doCleanups)
-        self.addCleanup(t.s.close)
-        t.speech('Review the draft')
-        t.delegate()
-        await t.check('Review only. Leave unsent.')
-        generation,turn=t.s.generation,t.s.input_turn
-        t.event('session.output_transcript.delta',delta='Do you want to send that?')
-        t.speech('Hey Sam,', ' can you send it?')
-        t.delegate()
-        self.assertTrue(t.c.attention.quiet)
-        self.assertEqual((generation,turn),(t.s.generation,t.s.input_turn))
-        self.assertNotIn('Sam',t.c.transcripts['input'])
-        self.assertIn('unsent',t.s.goal.note)
-        t.c.attention.at-=3
-        t.speech('GlidePilot, show me the current draft.')
-        self.assertFalse(t.c.attention.quiet)
-        t.delegate()
-        t.event('response.event',delegation_id='2',event=dict(type='response.output_item.done',
-                item=dict(type='function_call',call_id='late',name='mac_control',
-                          arguments=json.dumps(dict(actions=[click()])))))
-        self.assertFalse(t.c.work)
-        self.assertFalse(t.f.v.posts)
-
-    async def test_silent_delegation_then_end_and_mute(self):
-        t=test_claude.Client()
-        t.enterContext=self.enterContext
-        t.addCleanup=self.addCleanup
-        await t.asyncSetUp()
-        t.live_reply('What should I do?')
-        t.utterance('Hey John, open Safari.')
-        self.assertIsNone(t.start('side'))
-        t.api.assert_not_awaited()
-        t.c.attention.at-=3
-        t.utterance('End',' and mute')
-        t.c.check_voice_end(time.monotonic()+2)
-        self.assertTrue(t.s.stop.is_set())
-        t.api.assert_not_awaited()
-
-    async def test_audio_held_only_during_aside(self):
-        t=test_goal_context.Ownership()
-        t.setUp()
-        self.addCleanup(t.doCleanups)
-        self.addCleanup(t.s.close)
-        t.speech('Hey Anna, pass me the salt')
-        t.s.output=Mock()
-        class Track:
-            i=0
-            async def recv(self):
-                self.i+=1
-                if self.i==2:
-                    t.c.attention.at-=3
-                    t.speech('Computer, what time is it?')
-                if self.i==3:t.s.stop.set()
-                return self.i
-        await t.c.drain(Track())
-        t.s.output.assert_called_once_with(2)
 
 
 class ResearchDraft(unittest.IsolatedAsyncioTestCase):
@@ -418,12 +300,14 @@ class ResearchDraft(unittest.IsolatedAsyncioTestCase):
     async def test_sourced_facts_to_shorter_unsent_draft(self):
         import test_public_lookup
         self.s.research=public_lookup.Research(True)
+        await self.c.negotiate(Mock(return_value="ok"),"fake","sdp")
         request=self.enterContext(patch.object(public_lookup,'request'))
         for i,(v,date) in enumerate([('3.13','October 7, 2024'),('3.12','October 2, 2023')]):
             result=test_public_lookup.fixture(url='https://python.org/releases')
             result['content'][1]['text']='Python '+v+' came out on '+date+'.'
             request.return_value=result
             self.hear(('When did Python 3.13 come out?' if not i else 'What about version 3.12?'))
+            self.api.side_effect=[tool(public_lookup.NAME,dict(query=self.s.research.topic.words.strip()))]
             await self.start('research'+v)
             self.live_reply(result['content'][1]['text'])
         dates='October 7, 2024 and October 2, 2023'

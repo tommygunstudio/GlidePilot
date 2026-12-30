@@ -14,7 +14,10 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
     async def test_spoken_end_with_live_media_and_no_delegation(self):
         await self.loopback(7,spoken=True)
 
-    async def loopback(self,limit,spoken=False):
+    async def test_spoken_end_after_long_transcript(self):
+        await self.loopback(9,spoken=True,long_request=True)
+
+    async def loopback(self,limit,spoken=False,long_request=False):
         loop=asyncio.get_running_loop()
         other=RTCPeerConnection(RTCConfiguration(iceServers=[]))
         stop=threading.Event()
@@ -41,6 +44,10 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
                         stop.set()
                     elif channel and not sent.is_set():
                         sent.set()
+                        if long_request:
+                            channel.send(json.dumps(dict(type='session.input_transcript.delta',
+                                                         delta='Describe the layout in detail. '*20)))
+                            await asyncio.sleep(1.5)  # Normal pause, shorter than a hard reset.
                         for delta in (' End',' and',' mute'):
                             channel.send(json.dumps(dict(type='session.input_transcript.delta',delta=delta)))
                         channel.send(json.dumps(dict(type='session.output_transcript.delta',delta="I can't end sharing.")))

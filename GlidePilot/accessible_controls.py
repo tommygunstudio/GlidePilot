@@ -245,6 +245,12 @@ def operate(s,index,args,valid,matches,snapshot,cancel):
     d.guard_input(frame,item.point)
     if read(ax,item.el)!=item or not hit(d,w,item) or not valid() or not active():
         return 'Visible label or position changed. Inspect controls again.'
+    if getattr(s,'live_reviews',False) is True and not searching:
+        from live_permissions import permit
+        if not permit(s,args,lambda:valid() and active(),control=item.el):
+            return 'Stopped. Control permission missing or target changed. No input sent.'
+        if not active() or not valid() or read(ax,item.el)!=item or not hit(d,w,item):
+            return 'Stopped. Control changed during review. No input sent.'
     is_field=item.role in FIELDS
     if is_field and item.state=='focused':
         if searching:

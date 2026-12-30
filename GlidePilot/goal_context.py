@@ -24,7 +24,6 @@ SHARED = (
     'Distinguish GlidePilot software from the underlying model. Only hand off to Codex, edit, install or '
     'deploy as authorized. Give a plan when asked. ')
 VOICE = (
-    'For “yeah, end and mute” or “thanks, end the session” delegate end_sharing, never just stop_task. '
     'For “undo that” after a draft edit delegate chat_undo. '
     'Pass the goal, limits, progress and latest correction to each fresh delegation. '
     'A short answer like "in Codex" resolves the destination of the previous request. '
@@ -110,12 +109,48 @@ def reversal(text):
         r'(?: sorry(?: for the confusion)?)?', plain(text)))
 
 
+RISK = re.compile(r'\b(?:send|submit|delete|remove|trash|erase|confirm|sign|order|purchase|buy|pay|'
+                  r'payment|checkout|transfer|subscribe|bank|paypal|messages?|mail|email|outlook|'
+                  r'gmail|slack|teams|chat|whatsapp|telegram|signal|discord|messenger)\b',re.I)
+
+
+def leaves(args):
+    if args['kind']=='sequence':
+        for step,_ in args['groups']:
+            yield from leaves(step)
+    elif args['kind']=='keyboard':
+        for step in args['steps']:
+            yield from leaves(step)
+    elif args['kind']=='navigate':
+        import navigation
+        for direction in navigation.plan(args['text']):
+            if direction in navigation.KEYS:
+                yield dict(kind='key',text=navigation.KEYS[direction])
+    else:
+        yield args
+
+
+def operation_summary(args):
+    from mac_actions import key_name
+    steps=[]
+    for step in leaves(args):
+        kind=step['kind']
+        if kind=='key':
+            kind='key '+key_name(step['text'])
+        elif kind in ('click','double_click','right_click'):
+            kind+=f" at {step['x']},{step['y']}"
+        if kind not in READ_ONLY:
+            steps.append(kind)
+    return ', '.join(steps)[:260]
+
+
 class Goal:
     """Keep a model-written checkpoint separate from physical worker lifetimes."""
     def __init__(self):
         # Receipts outlive workers and conversation resets. A new sentence,
         # a stop, or a fresh picture cannot prove that a native call failed.
         self.receipts = {}
+        self.interrupted = {}
         self.reset()
 
     @staticmethod
@@ -145,16 +180,16 @@ class Goal:
     def operations(args):
         """Fingerprints of potentially repeated effects, never the user's text."""
         kind = args['kind']
-        if kind == 'sequence':
-            return frozenset().union(*(Goal.operations(step) for step,_ in args['groups']))
-        if kind == 'keyboard':
-            return frozenset().union(*(Goal.operations(step) for step in args['steps']))
+        if kind in ('sequence','keyboard','navigate'):
+            return frozenset().union(*(Goal.operations(step) for step in leaves(args)))
         if kind in READ_ONLY or kind in ('scroll','scroll_run','point','focus_window','raise_window'):
             return frozenset()
         if kind in ('type','visual_type','chat_draft'):
             value = ('write',args.get('text',''))
-        elif kind == 'key' and args.get('text','').lower() in ('enter','return','cmd+enter','cmd+return'):
-            value = ('submit',)
+        elif kind == 'key':
+            from mac_actions import key_name
+            chord=key_name(args['text'])
+            value=('submit',) if chord in ('enter','cmd+enter','numpadenter') else ('key',chord)
         elif kind == 'chat_send':
             value = ('submit',)
         elif kind in ('click','double_click','right_click','middle_click'):
@@ -179,13 +214,67 @@ class Goal:
         self.receipts[token] = (args['kind'], self.target(view), turn, operations)
         return token
 
-    def repeated(self, args, view):
-        if not self.receipts:
-            return False
+    def overlaps(self, args, view):
         target = self.target(view)
         operations = self.operations(args)
-        return any((prior is None or target is None or prior == target) and not operations.isdisjoint(keys)
-                   for _,prior,_,keys in self.receipts.values())
+        return [token for token,(_,prior,_,keys) in self.receipts.items()
+                if (prior is None or target is None or prior == target) and not operations.isdisjoint(keys)]
+
+    def repeated(self, args, view):
+        return bool(self.receipts and self.overlaps(args,view))
+
+    def interrupted_result(self,ticket,args,field=None,window=None):
+        # Set only after native dispatch returns. No pixels, typed text or
+        # window titles retained. The reference identifies the actual field.
+        if window:
+            kind,_,turn,keys=self.receipts[ticket]
+            self.receipts[ticket]=kind,window,turn,keys
+        self.interrupted[ticket]=(operation_summary(args),time.monotonic(),field)
+
+    def recover(self,args,view,generation,driver=None):
+        """A user turn and a new observation are both necessary. Never auto-dispatch."""
+        blocked='The outcome is uncertain. Inspect this window before deciding. Do not retry within this request.'
+        tokens=self.overlaps(args,view)
+        if not tokens or not self.target(view) or view.generation!=generation or time.monotonic()-view.captured>12:
+            return blocked
+        for ticket in tokens:
+            if ticket not in self.interrupted:
+                return blocked
+            _,target,turn,keys=self.receipts[ticket]
+            _,finished,original=self.interrupted[ticket]
+            if target!=self.target(view) or self.turn==turn or view.captured<=finished:
+                return blocked
+            for step in leaves(args):
+                if self.operations(step).isdisjoint(keys):
+                    continue
+                if step['kind'] in ('type','visual_type','chat_draft'):
+                    from keyboard_sequence import editable,field_value
+                    # A sequence could move focus before typing. Require one
+                    # isolated write to the original, demonstrably empty field.
+                    missing=False
+                    if original is not None and args['kind']=='type' and driver is not None:
+                        try:
+                            field=editable(driver,target[0])
+                            missing=field==original and field_value(driver,field)==''
+                        except Exception:
+                            pass
+                    if not missing:
+                        return 'Uncertain typing. Inspect the original field. Cannot verify the text is absent.'
+        return tokens
+
+    def supersede(self,ticket,args):
+        # Reusing one shortcut from a partially delivered plan must not
+        # clear the other receipts (especially text or submission).
+        kind,target,turn,keys=self.receipts[ticket]
+        rest=keys-self.operations(args)
+        if rest:
+            self.receipts[ticket]=kind,target,turn,rest
+        else:
+            self.retire(ticket)
+
+    def retire(self, ticket):
+        self.interrupted.pop(ticket,None)
+        self.receipts.pop(ticket,None)
 
     def offered(self, text, view):
         self.question = None
@@ -399,9 +488,10 @@ class Goal:
         if self.repair:
             hint += ' A reported draft error is unresolved. Verify and correct it before finishing. Do not send.'
         if self.receipts:
-            kind = next(reversed(self.receipts.values()))[0]
-            hint += (' Prior attempt: '+kind+' unconfirmed. Never repeat that operation. '
-                     'Inspect its result if relevant. Continue independent work.')
+            for ticket,(kind,target,turn,_) in list(self.receipts.items())[-4:]:
+                operation=self.interrupted.get(ticket,(kind,))[0]
+                hint+=f' Unknown result of {operation} in process/window {target}.'
+            hint+=' Inspect the fresh image. Never replay automatically. For a new request decide what is still needed.'
         if self.conflict:
             hint += ' An assistant stop reply conflicted with the conversation. Recheck user intent once.'
         if self.note:

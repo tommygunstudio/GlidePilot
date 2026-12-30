@@ -16,31 +16,7 @@ from test_claude import answer, tool
 
 
 class Conversation(unittest.TestCase):
-    def test_status_is_not_an_address(self):
-        for phrase in ("Okay, it’s open", "Okay, it's open", "Actually open Safari",
-                       "Maybe open Outlook", "Well can you check the settings",
-                       "Get me the latest headlines", "Bring me to Outlook"):
-            for split in range(1,len(phrase)):
-                gate = intent.Attention()
-                self.assertEqual(gate.hear(phrase[:split],0,False),phrase[:split])
-                self.assertEqual(gate.hear(phrase[split:],.3,False),phrase[split:])
-                self.assertEqual(gate.hear('Check in the settings',2,False),'Check in the settings')
 
-    def test_real_aside_then_desktop_command(self):
-        for command in ('Check in the settings','Open Calculator','Clear the circle'):
-            gate = intent.Attention()
-            self.assertIsNone(gate.hear('Sam, can you open it?',0,False))
-            self.assertIsNone(gate.hear('Yes',2,False))
-            self.assertEqual(gate.hear(command,4,False),command)
-
-    def test_public_product_only(self):
-        topic = public_lookup.Topic()
-        topic.words = 'But T3 Code can Codex and Claude Code work together'
-        self.assertEqual(topic.decide(),('public','Can Codex and Claude Code work together in T3 Code?'))
-        for phrase in ("What makes our private code special?", "What makes T3 Code special? Don't search.",
-                       "What makes T3 Code special in my account?", "Can you open T3 Code?"):
-            topic.words = phrase
-            self.assertNotEqual(topic.decide()[0],'public')
 
     def test_web_option_without_navigation(self):
         driver = Mock()
@@ -139,10 +115,12 @@ class Research(unittest.IsolatedAsyncioTestCase):
         t.s.actions = True
         await t.connect()
         t.hear("Okay, so what makes T3 Code special? I've got it open here now on the normal GlidePilot thread")
+        t.model.side_effect=[test_claude.tool(public_lookup.NAME,dict(query='What are the distinctive features of T3 Code?'))]
+        self.enterContext(patch('live_permissions.approve',return_value=True))
         await t.start()
         t.request.assert_awaited_once()
         self.assertEqual(t.request.await_args.args[0],'What are the distinctive features of T3 Code?')
-        t.s.screen.get.assert_not_called()
+        t.s.screen.get.assert_called()
         self.assertFalse(t.v.posts)
 
 

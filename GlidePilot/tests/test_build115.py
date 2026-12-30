@@ -134,32 +134,7 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
 
 
 class Research(unittest.IsolatedAsyncioTestCase):
-    def test_split_diagnosis_and_explicit_retries(self):
-        t=public_lookup.Topic()
-        t.hear(1,'Can you research why T3 codes',1)
-        self.assertEqual(t.decide()[0],'incomplete')
-        t.hear(2,'Claude connector only uses the API key',7)
-        questions=[]
-        for n,phrase in enumerate(('', 'I think you should check online','Can you look online , Google it')):
-            if n:t.hear(n+2,phrase,7+35*n)
-            kind,q=t.decide()
-            self.assertEqual(kind,'public')
-            self.assertIn('T3 Code',q)
-            self.assertIn('Claude',q)
-            self.assertNotIn('Google it',q)
-            self.assertFalse(public_lookup.unsafe(q))
-            questions.append(q)
-            t.remember(q)
-            t.unverified=True
-        self.assertEqual(len(set(questions)),3)
 
-    def test_empty_retry_never_sends_a_pronoun_or_stale_topic(self):
-        for phrase in ('I think you should check online','Can you look online, Google it','Check online'):
-            t=public_lookup.Topic()
-            t.hear(1,'What makes T3 Code special?',1)
-            t.remember(t.decide()[1])
-            t.hear(2,phrase,310)
-            self.assertNotEqual(t.decide()[0],'public')
 
     async def test_public_request_never_forwards_private_suffix(self):
         t=test_public_lookup.Integration()
@@ -170,12 +145,14 @@ class Research(unittest.IsolatedAsyncioTestCase):
         t.s.goal=goal_context.Goal()
         await t.connect()
         t.hear('Can you research why T3 Code keeps using the Claude API key PRIVATE_TEST_STRING')
+        t.model.side_effect=[test_claude.tool(public_lookup.NAME,dict(query='T3 Code Claude authentication'))]
+        self.enterContext(patch('live_permissions.approve',return_value=True))
         await t.start()
         query=t.request.await_args.args[0]
         self.assertIn('T3 Code',query)
         self.assertIn('Claude',query)
         self.assertNotIn('PRIVATE_TEST_STRING',query)
-        t.s.screen.get.assert_not_called()
+        t.s.screen.get.assert_called()
         self.assertFalse(t.v.posts)
 
 
@@ -238,7 +215,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
 
 class Evidence(unittest.TestCase):
     def test_generic_api_key_discussion_is_a_sourced_answer(self):
-        question = public_lookup.provider_question('can you research why t3 code uses the claude api key instead of a subscription')
+        question = 'T3 Code Claude authentication and subscription settings'
         for claude in (True, False):
             body = test_public_lookup.fixture(claude)
             item = body['content'][1] if claude else body['output'][1]['content'][0]

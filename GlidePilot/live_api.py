@@ -1,7 +1,7 @@
 """One full-duplex WebRTC call. Optional research and speech checks reuse the OpenAI key during the call."""
 import asyncio, json, math, time, urllib.request, urllib.error, re
 from diagnostics import Journal, recorder
-from intent import Attention, VoiceEnd, boundary, correction
+from intent import VoiceEnd, boundary, correction
 from intelligence import Router, STATUS
 from goal_context import PENDING, COMPLETE, cue
 from live_cost import Estimate, VIDEO_CENTS_PER_MINUTE
@@ -121,8 +121,9 @@ class Call:
         self.chars={'input':0,'output':0}
         self.search_key = ''
         self.voice_end=VoiceEnd() if getattr(source,'voice_end_enabled',False) is True else None
-        self.attention=Attention() if self.voice_end and getattr(source,'one_shot',False) is not True else None
-        self.ignored_owners=set()
+        self.attention = bool(self.voice_end and getattr(source,'one_shot',False) is not True)
+        self.unanswered = None
+        self.aside = False
         self.last_who=None
         self.caption=''
         self.input_tail=''
@@ -272,6 +273,33 @@ class Call:
                 and self.source.finished_turn==self.source.input_turn):
             return self.source.input_turn
 
+    def attention_event(self, waiting):
+        # Live is instructed to stay silent on asides. Silence is only a UI
+        # hint, never a reason to discard a caption, response or delegation.
+        self.unanswered = time.monotonic() if waiting else None
+        if self.aside:
+            self.aside=False
+            self.report('aside',False)
+
+    def check_attention(self,now):
+        review=getattr(self.source,'pending_review',None)
+        if review and getattr(review.review,'shown',None) and not getattr(review,'announced',False):
+            review.announced=True
+            if self.ready and not self.stop.is_set() and not review.answer_turn:
+                notice='gp_review_'+str(review.turn)
+                self.finish_notices.add(notice)
+                self.send(dict(type='session.thinking.append',delegation_id=None,
+                               event_id=notice,
+                               content='A local approval is now visible. Delegate the user’s spoken answer '
+                                       'for answer_review. Do not grant approval yourself or retry the action.'))
+        if review and review.answer_turn and now>=review.until:
+            self.source.pending_review=None
+        if self.unanswered is not None and now-self.unanswered>=3 and not self.stop.is_set():
+            self.unanswered=None
+            if not self.waiting_for_result():
+                self.aside=True
+                self.report('aside',True)
+
     def check_voice_end(self,now):
         if (not self.voice_end or self.voice_end.due is None
                 or now < self.voice_end.due or self.stop.is_set()):
@@ -327,27 +355,8 @@ class Call:
                 if who=='output' and self.voice_end and self.voice_end.due is not None:
                     return  # A model cannot confirm or refuse local shutdown.
                 speaker_changed=self.last_who!=who
-                if self.attention:
-                    if who=='output' and self.attention.quiet:return
-                    if who=='input' and e['delta']:
-                        was_quiet=self.attention.quiet
-                        delta=self.attention.hear(e['delta'],time.monotonic(),speaker_changed and not was_quiet)
-                        if delta is None:
-                            if not was_quiet:
-                                self.log('speech.aside')
-                                self.source.speaker.interrupt()
-                                # An early delegation may have claimed an incomplete prefix.
-                                if self.last_who=='input' and getattr(self.source,'last_input',None) is not None and (
-                                        time.monotonic()-self.source.last_input < 1.25):
-                                    self.source.cancel.set()
-                            return
-                        if was_quiet:
-                            self.log('speech.addressed')
-                            self.last_who=None
-                            self.caption=''
-                            self.input_tail=''
-                            speaker_changed=True
-                            e=dict(e,delta=delta)
+                if self.attention and e['delta']:
+                    self.attention_event(who=='input')
                 if speaker_changed:
                     self.log('transcript.start',kind=who,generation=getattr(self.source,'generation',0))
                     if who=='input' and getattr(self.source,'goal',None):
@@ -394,9 +403,13 @@ class Call:
                     redirect = (getattr(self.source,'delegated_at',None) is not None
                                 and correction(delta,before,now-last if last is not None else 0)
                                 and not (goal and signal=='reaffirm'))
+                    from live_permissions import hearing
+                    answering=hearing(self.source,now)
                     if self.claude:
+                        if answering:
+                            self.claude.draft_until=0
                         self.claude.input_activity(now, delta, speaker_changed)
-                    elif redirect or (goal and speaker_changed and not continuation):
+                    elif answering or redirect or (goal and speaker_changed and not continuation):
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
                         self.source.input_activity(now,halt=halt,continuation=continuation)
@@ -421,6 +434,8 @@ class Call:
                     if self.steer_finish:self.pending_report(self.progress_tail)
                     return
                 self.progress_tail=''
+                if who=='output' and e['delta'].strip() and getattr(self.source,'research',None):
+                    self.source.research.topic.handled_request(self.source.input_turn)
                 if self.claude and who=='output' and e['delta']:
                     self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)
@@ -460,10 +475,7 @@ class Call:
                     self.log('delegation.ignored')
                     return
                 delegation=meta.get('id')
-                if self.attention and self.attention.quiet:
-                    if isinstance(delegation,str):self.ignored_owners.add(delegation)
-                    self.log('delegation.ignored')
-                    return
+                self.attention_event(False)
                 if self.claude and (not isinstance(delegation,str) or not delegation):return
                 if delegation:
                     if delegation in self.seen_delegations:return
@@ -510,8 +522,6 @@ class Call:
                     if (costly is True and self.router and owner and owner==self.delegation_id
                             and self.worker_turn==self.source.input_turn):
                         self.expensive_worker=True
-                if self.attention and (self.attention.quiet or owner in self.ignored_owners):
-                    return
                 if owner and owner in self.extra_delegations:
                     # Usage was already counted. Acknowledge any pending tool
                     # with a terminal result, never run it or adopt its worker.
@@ -553,7 +563,6 @@ class Call:
                 frame=await track.recv()
                 self.count['received']+=1
                 if not self.stop.is_set() and not (self.voice_end and self.voice_end.due is not None):
-                    if self.attention and self.attention.quiet:continue
                     if self.waiting_for_result():continue
                     self.source.output(frame)
         except MediaStreamError:
@@ -694,6 +703,7 @@ class Call:
             while not self.stop.is_set():
                 now=time.monotonic()
                 self.check_voice_end(now)
+                self.check_attention(now)
                 if self.stop.is_set():break
                 if now>=self.deadline:
                     self.log('session.stop',reason='limit')

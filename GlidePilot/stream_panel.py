@@ -138,6 +138,7 @@ class StreamPanel:
         self.billing.place(x=PAD,y=521,width=INNER)
         self.editor=tk.Frame(self.frame,bg=BG)
         self.review=None
+        self.consent_panel=None
         self.typing_cancel=None
         self.typing_page=None
         self.clip_result=''
@@ -697,6 +698,47 @@ class StreamPanel:
         self.review_transient=self.overlay_only() and not self.win.winfo_ismapped()
         self.review=review
         w=review.target
+        if review.kind in ('public_search','live_action'):
+            search=review.kind=='public_search'
+            voice=not getattr(self,'command',False)
+            title=('Search this exact query?' if search else 'Allow this action once?')+(' Say yes or no.' if voice else '')
+            if not host.WINDOWS:
+                # A normal Tk button can switch the front app and invalidate
+                # the exact control and screenshot the user is approving.
+                try:
+                    from menu_bar import ConsentPanel
+                    panel=ConsentPanel(title,w,'Search once' if search else 'Allow once')
+                except Exception as exc:
+                    self.review=None
+                    review.answer(False)
+                    self.log('review.unavailable',exc=exc)
+                    self.notice_text('Cannot show the approval. Nothing was allowed.',True)
+                    return
+                review.shown=time.monotonic()
+                self.consent_panel=panel
+                def poll():
+                    if self.review is not review:return
+                    answer=panel.poll()
+                    if review.done.is_set() or self.stop is None or self.stop.is_set():
+                        self.answer_review(False)
+                    elif answer is not None:
+                        self.answer_review(answer)
+                    else:
+                        self.win.after(40,poll)
+                poll()
+                return
+            self.review_label.configure(text=title)
+            self.review_label.place_configure(height=25)
+            self.review_detail=tk.Text(self.review_box,wrap='word',font=('Helvetica',12),bg=PANEL,fg=LIGHT)
+            self.review_detail.insert('1.0',w)
+            self.review_detail.configure(state='disabled')
+            self.review_detail.place(x=12,y=33,width=INNER-24,height=82)
+            self.accept.effect(text='Search once' if search else 'Allow once')
+            self.review_box.place(x=PAD,y=157,width=INNER,height=181)
+            self.review_box.lift()
+            self.decline.focus_set()
+            self.restore_controls('review')
+            return
         target=w.label if review.kind=='record_display' else f'{w.name[:28]} · {w.ref} · Display {w.display[0]}'
         if review.kind=='record':
             note='Record this window, including tab changes? Video only. Saved in Movies/GlidePilot. Ends when sharing stops.'
@@ -719,7 +761,15 @@ class StreamPanel:
     def answer_review(self,approved):
         if self.review is None:return
         review,self.review=self.review,None
+        if getattr(self,'consent_panel',None) is not None:
+            panel,self.consent_panel=self.consent_panel,None
+            panel.close()
+            review.answer(approved and self.stop is not None and not self.stop.is_set())
+            return
         self.review_box.place_forget()
+        if review.kind in ('public_search','live_action'):
+            self.review_detail.destroy()
+            self.review_label.place_configure(height=112)
         if self.overlay_only() and self.review_transient:self.p.bar.withdraw()
         if approved and review.kind=='record_display' and self.source:
             self.source.demo_layer=None
@@ -1064,6 +1114,8 @@ class StreamPanel:
     def show_status(self,title):
         self.live_status=title
         muted=bool(self.mute_badge.place_info())
+        if not muted and getattr(self,'aside',False) is True:
+            title='Say “GlidePilot”'
         if muted and title=='Listening':
             title='Local navigation' if self.local else 'Sharing'
         self.state.configure(text=title)
@@ -1095,6 +1147,8 @@ class StreamPanel:
 
     def lock(self,busy):
         self.activity=None
+        self.search_query=''
+        self.aside=False
         self.live_status='Connecting…'
         self.render_mic(False)
         if busy:
@@ -1314,6 +1368,7 @@ class StreamPanel:
                 self.source.goals_only=goals_only
                 if not (host.WINDOWS or goals_only or local):
                     import public_lookup, search_speech
+                    self.source.live_reviews=True
                     self.source.research=public_lookup.Research(
                         not local_flags.enabled(public_lookup.DISABLED),
                         speech_check=local_flags.enabled(search_speech.OPT_IN))
@@ -1418,6 +1473,11 @@ class StreamPanel:
             if k=='goal_receipt':
                 self.action.configure(text=v[:142],fg=MINT)
                 self.answer.configure(text=v[:280])
+            if k=='search_query' and self.stop and not self.stop.is_set():
+                self.search_query=v
+                self.action.configure(text='Public search · '+v[:120],fg=MINT)
+            if k=='search_finished':
+                self.search_query=''
             if k=='research' and self.stop and not self.stop.is_set():
                 self.latest_finding=v
                 self.action.configure(text=('Sources in the GlidePilot menu' if v.sources else v.text[:142]),
@@ -1440,6 +1500,9 @@ class StreamPanel:
                 self.state.configure(text='Ending session…')
             if k=='shutdown':
                 self.shutdown_verified=v
+            if k=='aside' and self.stop and not self.stop.is_set():
+                self.aside=v
+                self.show_status(self.live_status)
             if k=='status' and self.stop and not self.stop.is_set():
                 title='Testing API' if self.testing else 'Listening' if v=='Streaming' else v
                 # The command reader reports Listening and Working at the actual
