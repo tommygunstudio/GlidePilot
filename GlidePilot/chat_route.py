@@ -437,6 +437,12 @@ class Chat:
                     s.goal.repair=False
                     return 'Verified exact prior draft restored. No message was sent.'
             return blocked(last_error or 'draft_mismatch')
+        if (kind=='chat_send' and getattr(s,'live_reviews',False) is True and same
+                and b.verified and not b.attempted and b.draft and focused()
+                and chat_editor.editor_text(ax,b,b.draft)==b.draft and valid()):
+            # This call has just passed the local effect check. Rebind the
+            # existing draft only after re-reading the same thread and field.
+            b.turn=b.send_turn=s.input_turn
         if b.turn!=s.input_turn:return blocked('inactive_thread')
         if not focused():return blocked(last_error)
         if kind=='chat_draft':

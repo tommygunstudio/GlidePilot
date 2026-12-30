@@ -1,6 +1,6 @@
 # Changes to the tests from 4a87aa1
 
-[First-decision comparison and limitations](tests/model_eval/RESULTS.md) · [Offline tests](tests/test_model_live.py)
+[Revised comparison](tests/model_eval/REVIEW.md) · [Earlier comparison](tests/model_eval/RESULTS.md) · [Offline tests](tests/test_model_live.py)
 
 ## Search choice
 
@@ -71,3 +71,14 @@ Search integrations now supply an explicit simulated tool call or a screen decis
 - `test_review115.test_no_input_sent_preserves_original_receipt`
 - `test_review115.test_payment_return_no_implicit_or_stale_confirmation`
 - `test_review115.test_send_button_requires_bound_confirmation`
+
+## Changes after a7c9929
+
+No test was removed or renamed. The new offline tests are in [test_review_consent.py](tests/test_review_consent.py).
+
+- `test_model_live.QueryConsent.test_key_or_password_never_approvable` still checks hard rejection for secrets. The email and URL cases moved to `Search.test_questionable_content_can_be_reviewed` because these now require approval. Each case starts a fresh turn.
+- `test_model_live.InterruptedGroups.test_nested_submit_and_delete_need_permission` still requires every attempt to fail without approval. The stale file reference now fails before asking. A valid resolved path still presents a review.
+- `test_model_live.InterruptedGroups.test_no_confirmation_authorizes_an_unresolved_target` exercises an unresolved declared send. A routine canvas click no longer implies a commitment.
+- `test_review115.InterruptedAction.test_payment_return_no_implicit_or_stale_confirmation` changes the readable transaction field instead of painting the entire window blue. This tests a changed commitment. A separate one-pixel test checks that unrelated visual noise does not invalidate approval.
+
+The previous synthetic run used a different scoring rule. Its inputs, records and report are preserved. Use the replay script at a7c9929 to reproduce the old protocol.

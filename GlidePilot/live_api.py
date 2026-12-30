@@ -282,6 +282,18 @@ class Call:
             self.report('aside',False)
 
     def check_attention(self,now):
+        review=getattr(self.source,'pending_review',None)
+        if review and getattr(review.review,'shown',None) and not getattr(review,'announced',False):
+            review.announced=True
+            if self.ready and not self.stop.is_set() and not review.answer_turn:
+                notice='gp_review_'+str(review.turn)
+                self.finish_notices.add(notice)
+                self.send(dict(type='session.thinking.append',delegation_id=None,
+                               event_id=notice,
+                               content='A local approval is now visible. Delegate the user’s spoken answer '
+                                       'for answer_review. Do not grant approval yourself or retry the action.'))
+        if review and review.answer_turn and now>=review.until:
+            self.source.pending_review=None
         if self.unanswered is not None and now-self.unanswered>=3 and not self.stop.is_set():
             self.unanswered=None
             if not self.waiting_for_result():
@@ -391,9 +403,13 @@ class Call:
                     redirect = (getattr(self.source,'delegated_at',None) is not None
                                 and correction(delta,before,now-last if last is not None else 0)
                                 and not (goal and signal=='reaffirm'))
+                    from live_permissions import hearing
+                    answering=hearing(self.source,now)
                     if self.claude:
+                        if answering:
+                            self.claude.draft_until=0
                         self.claude.input_activity(now, delta, speaker_changed)
-                    elif redirect or (goal and speaker_changed and not continuation):
+                    elif answering or redirect or (goal and speaker_changed and not continuation):
                         self.source.input_activity(now,halt=halt,new_turn=True)
                     else:
                         self.source.input_activity(now,halt=halt,continuation=continuation)
@@ -418,6 +434,8 @@ class Call:
                     if self.steer_finish:self.pending_report(self.progress_tail)
                     return
                 self.progress_tail=''
+                if who=='output' and e['delta'].strip() and getattr(self.source,'research',None):
+                    self.source.research.topic.handled_request(self.source.input_turn)
                 if self.claude and who=='output' and e['delta']:
                     self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)

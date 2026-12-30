@@ -700,7 +700,8 @@ class StreamPanel:
         w=review.target
         if review.kind in ('public_search','live_action'):
             search=review.kind=='public_search'
-            title='Share this exact public query?' if search else 'Allow this input once? Check the target first.'
+            voice=not getattr(self,'command',False)
+            title=('Search this exact query?' if search else 'Allow this action once?')+(' Say yes or no.' if voice else '')
             if not host.WINDOWS:
                 # A normal Tk button can switch the front app and invalidate
                 # the exact control and screenshot the user is approving.
@@ -713,6 +714,7 @@ class StreamPanel:
                     self.log('review.unavailable',exc=exc)
                     self.notice_text('Cannot show the approval. Nothing was allowed.',True)
                     return
+                review.shown=time.monotonic()
                 self.consent_panel=panel
                 def poll():
                     if self.review is not review:return

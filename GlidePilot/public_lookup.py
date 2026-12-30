@@ -4,6 +4,7 @@ import datetime
 import json
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -60,17 +61,39 @@ PERSONAL = 'That needs evidence from your own account. A public announcement can
 PRIVATE = 'I kept private details out of public search. I need a public topic to check.'
 OFF = 'Public search is off in Settings.'
 MAX_SEARCHES = 2
-SENSITIVE = re.compile(r'\b(?:my|mine|our|ours|me personally|for me|personal|private|account|passwords?|passcode|secret|'
-                       r'log ?in|sign ?in|username|token|api key|credit card|bank|inbox|email|address|phone number|passphrase|billing|payment|medical|salary|customer|'
-                       r'conversation|draft|calendar|messages?|clipboard|copied text|confidential|patient|diagnosis|'
-                       r'order number|invoice|on (?:the|this) screen|internal|localhost|ssn|access key|one time code)\b')
+# This filter is applied only to the model's proposed outbound text. It
+# neither selects a provider nor decides whether the question is public.
+CREDENTIAL = re.compile(
+    r'\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ[A-Za-z0-9_-]+\.)\S+'
+    r'|-----BEGIN [\w ]*PRIVATE KEY'
+    r'|\bbearer\s+[a-z0-9._+/-]{3,}|\bbasic\s+[a-z0-9+/]{12,}={0,2}'
+    r'|\b(?:password|passwd|passphrase|pwd|passcode|secret|(?:api|access|private)[ _-]?key|'
+    r'(?:access[ _-]?)?token|authorization|recovery phrase|seed phrase|mnemonic)'
+    r'(?:\s*(?:is\b|[:=])\s*\S+|\s+(?!is\b|for\b|on\b|in\b|with\b|reset\b|manager\b|policy\b|'
+    r'usage\b|authentication\b|instead\b|or\b|to\b|and\b|from\b|of\b|security\b|rotation\b)'
+    r'["“\']?[^\s?!.,;]+)'
+    r'|\b(?:pin|cvv|cvc|otp|one[ -]?time(?: code| password)?|security code|verification code|'
+    r'(?:bank )?account(?: (?:no|number))?|routing number|card number|iban|ssn)\b'
+    r'(?:\s*(?:is\b|[:=#.])\s*|\s+)(?:[a-z]{2}\s*)?\d'
+    r'|\b[a-z]{2}\d{2}(?:[ -]?[a-z0-9]){11,30}\b'
+    r'|(?<!\d)(?:\d[ .-]?){9,}|(?<!\d)\d{6}(?!\d)|\b[a-z0-9_=-]{32,}\b',re.I)
+DOUBTFUL = re.compile(
+    r'[@/\\=<>]|https?:|www\.|(?:\d[ .-]?){5,}|\b[a-z0-9_-]{22,}\b|'
+    r'\b(?:private|personal|confidential|internal|patient|localhost|inbox|clipboard|'
+    r'customer|account number|api key|password|token|passcode|secret|pin|otp)\b|'
+    r'\b(?:my|our)\s+(?:account|bank|email|address|appointment|salary|calendar|messages?|phone)\b',re.I)
+
+
 def unsafe(text):
-    """No local approval can override a detected credential or secret."""
-    return (not isinstance(text,str) or not text.strip() or len(text)>300
-            or SENSITIVE.search(plain(text))
-            or re.search(r'[@/\\=<>]|https?:|www\.|\bsk[-_ ]|\d{5,}|[a-zA-Z0-9_-]{24,}|\b(?:\d[ .-]?){7}'
-                         r'|\b(?:bearer|passwd|pwd|otp|pin|credential|mnemonic|cvv|iban|authorization)\b'
-                         r'|[^\w .,:;?!+&()’\'-]',text,re.I))
+    """Hard stop for secret-shaped values and malformed tool arguments."""
+    if not isinstance(text,str) or not text.strip() or len(text)>300:
+        return True
+    norm=unicodedata.normalize('NFKC',text)
+    return not norm.isprintable() or bool(CREDENTIAL.search(norm))
+
+
+def doubtful(text):
+    return bool(DOUBTFUL.search(unicodedata.normalize('NFKC',text)))
 
 
 class Topic:
@@ -80,10 +103,19 @@ class Topic:
         self.words = self.saved = ''
         self.recent = []
 
+        self.handled=None
+
+    def handled_request(self,turn):
+        # Freeze exactly the suffix-free caption delivered to the worker.
+        # Later microphone deltas never inherit that provenance.
+        if self.turn==turn and self.words:
+            self.handled=(self.at,self.words)
+
     def hear(self,turn,delta,now):
         if self.turn!=turn:
-            if self.words:
-                self.recent=[*self.recent[-4:],(self.at,self.words)]
+            if self.handled:
+                self.recent=[*self.recent[-4:],self.handled]
+            self.handled=None
             self.began=now
             self.words=''
             self.turn=turn
@@ -93,7 +125,6 @@ class Topic:
     def spoken(self,query):
         # A sequence of known words in a new order can encode screen data.
         # Match contiguous text, including punctuation and version numbers.
-        import unicodedata
         def norm(s):
             return ' '.join(unicodedata.normalize('NFKC',s).casefold().split())
         q=norm(query)
@@ -295,7 +326,7 @@ class Research:
                 task.cancel()
             await asyncio.gather(task,return_exceptions=True)
 
-    async def resolve(self, call, current, args):
+    async def resolve(self, call, current, args, *, approved_query=None):
         from live_permissions import approve
         if not self.enabled:
             return Finding(OFF,status='disabled')
@@ -311,11 +342,12 @@ class Research:
             return Finding('No further lookup allowed in this request.')
         self.started=turn
         query=' '.join(args['query'].split())
-        if not self.topic.spoken(query):
+        if (not self.topic.spoken(query) or doubtful(query)) and query!=approved_query:
             if not await approve(source,'public_search',query,current):
                 return Finding('Public search was not approved.',status='declined')
-        elif self.clip:
-            query=await self.check_name(call,query,current)
+        elif self.clip and approved_query is None:
+            checked=await self.check_name(call,query,current)
+            if not doubtful(checked):query=checked
         if not current() or source.input_turn!=turn:
             return None
         if unsafe(query):

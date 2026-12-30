@@ -528,6 +528,7 @@ class DesktopSource:
         self.claude_key=''
         self.research=None
         self.live_reviews=False
+        self.pending_review=self.review_action=self.review_resume=self.declaration=None
         self.spend_alert=False
         self.quick=None
         self.use_quick=quick_decisions.enabled()
@@ -780,6 +781,11 @@ class DesktopSource:
                 target['instructions']+=public_lookup.WORKER
             else:
                 session['instructions']+=' Public web search is off. Do not use desktop control to work around this.'
+        if self.live_reviews and not host.WINDOWS:
+            from live_permissions import configure
+            target=self.claude_options if claude else session.get('delegation',{}).get('responses')
+            if target is not None:
+                configure(session,target,not getattr(self,'one_shot',False))
         if not host.WINDOWS and not getattr(self,'one_shot',False):
             from live_permissions import END_TOOL
             target=self.claude_options if claude else session.get('delegation',{}).get('responses')
@@ -868,6 +874,8 @@ class DesktopSource:
         self.last_input=now
 
     def delegated(self):
+        if self.research:
+            self.research.topic.handled_request(self.input_turn)
         if self.goal:
             self.log('goal.context',generation=self.generation+1,kind=self.goal.signal)
         if self.memory is not None:self.memory.finish()
@@ -1318,7 +1326,11 @@ class DesktopSource:
     def priority(self,c,item,seq):
         # Stop must preempt the action lock, including a native scroll run.
         try:
-            request=action_sequence.parse(json.loads(item['arguments']))
+            raw=json.loads(item['arguments'])
+            if self.live_reviews and isinstance(raw,dict):
+                from live_permissions import declaration
+                declaration(raw)
+            request=action_sequence.parse(raw)
         except (ValueError,TypeError,KeyError):
             return False  # issue() sends the normal invalid action result.
         kind=request['kind']
@@ -1423,7 +1435,7 @@ class DesktopSource:
         elif self.voice_goals and self.goal and self.actions:
             allowed+=('proactive_goals',)
         if self.live_reviews and self.voice_end_enabled and not getattr(self,'one_shot',False) and not self.goals_only:
-            allowed+=('end_live',)
+            allowed+=('end_live','answer_review')
         if self.research and self.research.enabled:
             allowed+=(public_lookup.NAME,)
         if item.get('name') not in allowed or not isinstance(identity,str) or not identity:
@@ -1441,7 +1453,7 @@ class DesktopSource:
                      duration_ms=int((time.monotonic()-self.first_delta)*1000))
             self.first_delta=None
         detail={'arguments':item.get('arguments')} if self.detailed() else {}
-        if item['name'] in ('proactive_goals',public_lookup.NAME) or 'project_' in str(item.get('arguments','')):
+        if (self.live_reviews or item['name'] in ('proactive_goals',public_lookup.NAME)) or 'project_' in str(item.get('arguments','')):
             detail={}
         self.log('tool.received',seq=seq,tool=item['name'],generation=gen,**detail)
         if gen==self.generation and self.delegated_at is not None:
@@ -1472,6 +1484,21 @@ class DesktopSource:
     async def execute(self,c,item,gen,seq,cancel):
         try:
             async with self.action_lock:
+                if not cancel.is_set() and gen==self.generation and self.live_reviews:
+                    if item.get('name')=='answer_review':
+                        await self.answer_review(c,item,gen,seq,cancel)
+                        return
+                    if self.pending_review and self.pending_review.answer_turn:
+                        # Claude takes a synthetic opening observation before the
+                        # model can see and answer the review. It is read-only.
+                        try:
+                            request=json.loads(item['arguments'])
+                            steps=request.get('actions',[request])
+                            reading=(item['name'] in ('mac_control','mac_guidance') and len(steps)==1
+                                     and steps[0]['kind']=='observe')
+                        except (AttributeError,KeyError,IndexError,TypeError,ValueError):
+                            reading=False
+                        if not reading:self.pending_review=None
                 if item.get('name') in ('end_live',public_lookup.NAME):
                     turn=self.input_turn
                     def current():
@@ -1526,10 +1553,59 @@ class DesktopSource:
             self.log('tool.exception',exc=exc,seq=seq)
             c.fail('Could not return the desktop result to Live.')
         finally:
-            if item.get('name') in ('end_live',public_lookup.NAME) and self.claude_model:
+            if item.get('name') in ('end_live','answer_review',public_lookup.NAME) and self.claude_model:
                 c.claude.receive(dict(call_id=item['call_id'],output='{"status":"cancelled","result":"Cancelled."}'))
             self.pending.pop(item['call_id'],None)
             self.navigating.discard(item['call_id'])
+
+    async def answer_review(self,c,item,gen,seq,cancel):
+        from live_permissions import take_answer
+        turn=self.input_turn
+        def current():
+            return (not self.closed and not self.stop.is_set() and not cancel.is_set()
+                    and turn==self.input_turn and gen==self.generation and time.monotonic()<c.deadline)
+        try:
+            raw=json.loads(item['arguments'])
+        except (ValueError,TypeError):
+            raw=None
+        # A partial "yes" must not outrun a correction in the same breath.
+        while current() and self.last_input and time.monotonic()-self.last_input<.6:
+            await asyncio.sleep(.04)
+        if not current():return
+        p=take_answer(self,raw)
+        if not p:
+            self.return_tool(c,item['call_id'],seq,'blocked','No approval. Nothing ran.',private=True)
+            return
+        if p.review.kind=='public_search' and self.research.enabled:
+            query=p.review.target
+            result=await self.research.resolve(c,current,dict(query=query),approved_query=query)
+            if current():
+                result=result or public_lookup.Finding('No search ran.')
+                self.return_tool(c,item['call_id'],seq,result.status,result.text,private=True)
+            return
+        if not self.actions or not p.action:
+            self.return_tool(c,item['call_id'],seq,'blocked','Input not available.',private=True)
+            return
+        # Re-enter normal validation and dispatch for one saved leaf only.
+        # No tail of a keyboard sequence, follow-up action or original plan.
+        step,effect,statement=p.action
+        if step.get('app')=='Detail':
+            self.return_tool(c,item['call_id'],seq,'blocked','Detail view expired. Inspect the target again.')
+            return
+        try:
+            view=await asyncio.to_thread(visual.snapshot,self,dict(kind='observe'),gen)
+        except Exception:
+            if current():self.return_tool(c,item['call_id'],seq,'blocked','No fresh view. Nothing ran.')
+            return
+        if not current():return
+        self.view=view
+        name='mac_control'
+        args=step
+        if step['kind'].startswith('file_') or step['kind']=='drag':
+            name='mac_drag' if step['kind']=='drag' else 'mac_files'
+            args={k:v for k,v in step.items() if k!='kind'}
+        replay=dict(item,name=name,arguments=json.dumps(args))
+        await self.issue(c,replay,gen,seq,cancel,approved=p.action)
 
     async def issue_guidance(self,c,item,gen,seq,cancel):
         """View-only calls never reach the desktop action parser or dispatcher."""
@@ -1640,7 +1716,7 @@ class DesktopSource:
                 'Coverage counts locally scanned records, not a full reading. '
                 +json.dumps(hits,ensure_ascii=False))
 
-    async def issue(self,c,item,gen,seq,cancel):
+    async def issue(self,c,item,gen,seq,cancel,*,approved=None):
         start=time.monotonic()
         def current():
             return (self.actions and not self.closed and not self.stop.is_set() and
@@ -1658,6 +1734,14 @@ class DesktopSource:
         finish=False
         try:
             args=json.loads(item['arguments'])
+            statement=None
+            if self.live_reviews and isinstance(args,dict):
+                from live_permissions import declaration
+                statement=approved[2] if approved else declaration(args)
+                if statement.get('effect') not in ('','routine') and (
+                        len(args.get('actions',[]))>1 or (item['name']=='mac_keyboard'
+                        and len(args.get('keys',[]))+bool(args.get('text'))+bool(args.get('submit'))>1)):
+                    raise ValueError
             if item.get('name')=='mac_drag':
                 if getattr(self.driver,'platform',None)=='windows' and isinstance(args,dict) and args.get('destination')=='Taskbar':
                     args=dict(args,destination='Dock')
@@ -1724,7 +1808,7 @@ class DesktopSource:
                         and kind not in ('chat_prepare','chat_draft','chat_undo')):
                     self.return_tool(c,item['call_id'],seq,'blocked','Only the same unsent draft is in scope. No submission.')
                     return
-                if effect and (self.goal.signal in ('question','clarify') or self.goal.ambiguous):
+                if effect and not approved and (self.goal.signal in ('question','clarify') or self.goal.ambiguous):
                     self.return_tool(c,item['call_id'],seq,'blocked',
                                      'Read only. Answer the question or ask which option. No input authorized.')
                     return
@@ -1733,7 +1817,7 @@ class DesktopSource:
                                      'The download window lost focus or access. Do not change apps. Wait for the user.')
                     self.report('progress','Return to the download window to continue')
                     return
-                if effect and self.goal.accepted:
+                if effect and not approved and self.goal.accepted:
                     # Consume once, on the original foreground content. Never
                     # give an old yes to a different chat or a new proposal.
                     same = (self.goal.question and self.goal.question[0]=='send'
@@ -1950,6 +2034,8 @@ class DesktopSource:
                         # and reading have their own finer-grained receipt locks.
                         reserve=(self.goal and kind not in goal_context.READ_ONLY and not self.live_review
                                  and kind not in ('chat_check','chat_send','chat_prepare','chat_draft','stop_recording'))
+                        self.declaration=statement
+                        self.review_resume=approved
                         self.dispatch_field=None
                         self.dispatch_window=None
                         dispatched_turn=self.input_turn
@@ -1970,6 +2056,7 @@ class DesktopSource:
                                 elif dispatched_turn!=self.input_turn:
                                     self.goal.interrupted_result(ticket,args,self.dispatch_field,self.dispatch_window)
                         finally:
+                            self.review_resume=self.declaration=None
                             self.live_review=False
                     if not host.WINDOWS and 'No action authorized.' in result and self.visual:
                         if not self.actions:

@@ -180,7 +180,7 @@ class InterruptedAction(unittest.IsolatedAsyncioTestCase):
         self.t.f.k.field.update(AXTitle='Pay',AXSubrole='AXSearchField')
         self.t.s.live_reviews=True
         def stale(*args):
-            self.t.f.v.image.paste('blue',(0,0,*self.t.f.v.image.size))
+            self.t.f.k.field['AXValue']=str(time.monotonic_ns())
             return True
         approval=self.enterContext(patch('live_permissions.request',side_effect=stale))
         await self.request('Press Return')
