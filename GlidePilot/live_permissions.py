@@ -42,7 +42,10 @@ def configure(session,worker,continuous):
         schema['required'].extend(['effect','authorization','commitment_target','commitment_text'])
     worker['instructions']+=(
         ' For Finder cleanup, stay inside the current folder. Never substitute installed apps for downloads. '
+        'For a visible folder, focus Finder and call mac_files operation list source Finder name empty category any page 0. '
+        'Do not search for the folder by name, use shortcuts, or use the Finder menu for cleanup. '
         'Collect all matching items first, then use ONE mac_files trash call with all refs separated by commas. '
+        'Set effect delete, leave name and destination empty, category any, page 0. '
         'Never split one cleanup request into individual approvals. Report only verified moves and counts. '
         ' Declare sending, payment, deletion or other commitment even for unlabeled controls or shortcuts. '
         'Use a single separate step for a commitment. Ordinary navigation and editing are routine. '

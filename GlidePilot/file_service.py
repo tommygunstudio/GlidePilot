@@ -14,7 +14,7 @@ POLL_SECONDS=.25
 TYPES=('any','app','folder','file')
 FIELDS={
     'operation':{'type':'string','enum':list(OPS),'description':'Use wait_download after starting a download. Give a folder in source (usually Downloads), filename words in name and page 0. Waits locally for a finished file. Use open with a standard folder shortcut to open that folder directly.'},
-    'source':{'type':'string','description':'Use a file ref like F1. For find/list use a folder ref or path. On Mac, empty find scope uses the visible Finder folder if available. For trash use a single comma-separated list of all refs in one request (up to 12). info also accepts a known absolute or ~/ path. Shortcuts include Downloads, Desktop, Applications, Documents, Home, iCloud, Volumes. For create_folder use the parent.'},
+    'source':{'type':'string','description':'Use a file ref like F1. For find/list use a folder ref or path. On Mac, use list with source Finder to see the current folder and F refs. Empty find scope uses the visible Finder folder if available. For trash use a single comma-separated list of all refs in one request (up to 12). info also accepts a known absolute or ~/ path. Shortcuts include Downloads, Desktop, Applications, Documents, Home, iCloud, Volumes. For create_folder use the parent.'},
     'name':{'type':'string','description':'Filename words or extension to find. Optional filter for list. For rename/create_folder give a single new name. Optional new basename for copy/move. Empty otherwise.'},
     'destination':{'type':'string','description':'For move or copy give the existing destination folder ref or path. For open optionally give an app ref to open a document with. Empty otherwise.'},
     'category':{'type':'string','enum':list(TYPES),'description':'Filter find/list results. Use any otherwise.'},
@@ -38,6 +38,7 @@ def file_args(data):
     if WINDOWS and name and op in ('rename','create_folder','copy','move'):
         from winpilot.protocol import validate_name
         validate_name(name)
+    if not WINDOWS and op=='list' and not data['source']:data=dict(data,source='Finder')
     if op!='find' and not data['source']:raise ValueError
     if op in ('find','rename','create_folder','wait_download') and not name.strip():raise ValueError
     if op=='wait_download' and (not tokens(name) or '/' in name or data['page'] or data['category'] not in ('any','file')):raise ValueError
@@ -369,9 +370,16 @@ class FileService:
         # Resolve ancestor links, but retain the identity of a final link.
         return Item.capture(p.parent.resolve(strict=True)/p.name)
 
+    @staticmethod
+    def local_url(value):
+        from urllib.parse import urlsplit,unquote
+        if hasattr(value,'absoluteString'):value=value.absoluteString()
+        url=urlsplit(str(value or ''))
+        if url.scheme=='file' and url.netloc in ('','localhost') and url.path.startswith('/'):
+            return Path(unquote(url.path))
+
     def finder_folder(self):
         if WINDOWS or not getattr(self.s,'live_reviews',False):return None
-        from urllib.parse import urlsplit,unquote
         from window_index import attribute
         try:
             driver=self.s.driver
@@ -379,13 +387,61 @@ class FileService:
             if app!='Finder':return None
             ax=driver.ax
             win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
-            url=urlsplit(str(attribute(ax,win,'AXDocument') or ''))
-            if url.scheme=='file' and url.netloc in ('','localhost'):
-                path=Path(unquote(url.path))
-                if path.is_dir():return path.resolve()
+            for key in ('AXDocument','AXURL'):
+                path=self.local_url(attribute(ax,win,key))
+                if path and path.is_dir():return path.resolve()
             return self.folder_hint
         except (AttributeError,ValueError,OSError):
             return None
+
+    def selected_trash(self):
+        # Only the Finder file pane, never sidebar shortcuts, text selections
+        # or Trash itself. Resolve ALL selected rows or send no input.
+        from window_index import attribute
+        driver=self.s.driver
+        pid,app=driver.foreground()
+        if app!='Finder':raise Issue('invalid_target')
+        ax=driver.ax
+        win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
+        folder=self.finder_folder()
+        def get(node,key):return attribute(ax,node,key)
+        def children(node):return list(get(node,'AXChildren') or ())[:64]
+        def paths(node):
+            todo=deque([node])
+            found=set()
+            for _ in range(32):
+                if not todo:break
+                part=todo.popleft()
+                path=self.local_url(get(part,'AXURL'))
+                if path:found.add(path)
+                todo.extend(children(part))
+            if len(found)!=1:raise Issue('invalid_target')
+            return found.pop()
+        todo=deque([win])
+        groups=[]
+        for _ in range(160):
+            if not todo:break
+            node=todo.popleft()
+            if str(get(node,'AXIdentifier') or '').lower().startswith('sidebar'):continue
+            role=get(node,'AXRole')
+            if role in ('AXOutline','AXList','AXTable','AXBrowser','AXGrid','AXGroup','AXScrollArea'):
+                rows=get(node,'AXSelectedRows') or get(node,'AXSelectedChildren')
+                if rows:
+                    if len(rows)>12:raise Issue('invalid_target')
+                    groups.append([paths(row) for row in rows])
+                    continue
+            if role not in ('AXRow','AXToolbar','AXButton','AXMenu','AXTextField'):
+                todo.extend(children(node))
+        if len(groups)!=1:raise Issue('invalid_target')
+        selection=groups[0]
+        if folder is None:folder=selection[0].parent.resolve(strict=True)
+        items=[]
+        for path in selection:
+            if path.parent.resolve(strict=True)!=folder:raise Issue('invalid_target')
+            items.append(Item.capture(folder/path.name))
+        refs=','.join(self.record(i)['ref'] for i in items)
+        self.trash_items(refs)
+        return file_args(dict(operation='trash',source=refs,name='',destination='',category='any',page=0))
 
     def trash_items(self,value):
         items=[self.resolve(ref,ref_only=True) for ref in trash_refs(value)]
@@ -394,6 +450,7 @@ class FileService:
         for item in items:
             p=item.path
             if (p.parent==p or p==self.home or os.path.ismount(p) or item.category=='special'
+                    or any(part in ('.Trash','.Trashes') for part in p.parts)
                     or not str(p).isprintable() or Path(__file__).resolve().is_relative_to(p)
                     or paths.count(p)>1 or any(other in p.parents for other in paths)
                     or (folder and not p.parent.resolve().is_relative_to(folder))):
@@ -419,6 +476,9 @@ class FileService:
     def search(self,a,ok):
         scope=self.resolve(a['source']) if a['source'] else None
         if scope and scope.category!='folder':raise Issue('not_folder')
+        if (scope and a['operation']=='find' and a['category'] in ('any','folder')
+                and fold(a['name'].strip())==fold(scope.path.name)):
+            return [scope],False,False
         key=(scope.path if scope else None,a['operation'],a['name'],a['category'])
         if a['page'] and key in self.pages:return self.pages[key]
         name=fold(a['name'].strip())
@@ -643,6 +703,11 @@ class FileService:
             check(ok)
             file_args({k:v for k,v in a.items() if k!='kind'})
             op=a['operation']
+            if not WINDOWS and op in ('find','list') and a['source'].casefold()=='finder':
+                folder=self.finder_folder()
+                if not folder:
+                    return 'File error bad_path. Focus the Finder window and list with source Finder again.'
+                a=dict(a,source=str(folder))
             if op=='find' and not a['source']:
                 folder=self.finder_folder()
                 if folder:a=dict(a,source=str(folder))

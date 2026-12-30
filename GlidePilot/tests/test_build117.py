@@ -121,6 +121,62 @@ class Files(unittest.TestCase):
     def run_group(self):
         return self.source.controls.run(self.args,self.cancel,time.monotonic()+5)
 
+    def finder(self):
+        self.init()
+        self.source.view=SimpleNamespace(generation=self.source.generation,keyboard=(101,(21,None)))
+        data={'app':dict(AXFocusedWindow='win'),
+              'win':dict(AXRole='AXWindow',AXChildren=['sidebar','list'],AXDocument=self.down.as_uri()),
+              'sidebar':dict(AXIdentifier='Sidebar',AXSelectedRows=['other']),
+              'list':dict(AXRole='AXOutline',AXSelectedRows=['one','two']),
+              'one':dict(AXChildren=['first']),'first':dict(AXURL=self.doc.as_uri()),
+              'two':dict(AXURL=self.second.as_uri())}
+        self.driver.ax.AXUIElementCreateApplication.return_value='app'
+        self.driver.ax.AXUIElementCopyAttributeValue.side_effect=lambda el,k,_:(0,data.get(el,{}).get(k))
+        return data
+
+    def test_finder_list_and_current_folder(self):
+        self.finder()
+        self.fs.folder_hint=None
+        args=fs.file_args(test_files.args('list','Finder'))
+        result=self.fs.run(args,self.cancel,time.monotonic()+3)
+        self.assertEqual({r['ref'] for r in test_files.parse(result)['items']},set(self.refs))
+        args=fs.file_args(test_files.args('find',name='Downloads',category='folder'))
+        result=self.fs.run(args,self.cancel,time.monotonic()+3)
+        self.assertEqual(test_files.parse(result)['items'][0]['path'],'~/Downloads')
+        self.index.assert_not_called()
+
+    def test_finder_shortcut_voice_resumes_manifest_only(self):
+        self.finder()
+        s=self.source
+        s.input_turn=1
+        captured=[]
+        def review(*args):
+            captured.append(s.review_action)
+            return False
+        with patch.object(lp,'request',side_effect=review),patch.object(fs,'native_trash',side_effect=lambda p:p.rename(self.home/p.name)) as move:
+            s.controls.run(key('cmd+delete'),self.cancel,time.monotonic()+5)
+            move.assert_not_called()
+            self.assertEqual(len(captured),1)
+            action,target,_=captured[0]
+            self.assertEqual(action,self.args)
+            self.assertFalse(target.click_only)
+            self.assertIn(str(self.doc),target.detail())
+            self.assertIn(str(self.second),target.detail())
+            s.input_turn+=1
+            s.review_resume=captured[0]
+            self.assertIn('Verified 2',self.run_group())
+            self.assertEqual(move.call_count,2)
+            self.driver.execute.assert_not_called()
+
+    def test_partial_selection_never_falls_back_to_key(self):
+        data=self.finder()
+        data['two']={}
+        with patch.object(lp,'request',return_value=True) as review,patch.object(fs,'native_trash') as move:
+            self.source.controls.run(key('cmd+delete'),self.cancel,time.monotonic()+5)
+            review.assert_not_called()
+            move.assert_not_called()
+            self.driver.execute.assert_not_called()
+
     def test_one_question_entire_task(self):
         self.init()
         with patch.object(lp,'request',return_value=True) as review, \
