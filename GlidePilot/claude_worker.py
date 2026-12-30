@@ -562,6 +562,7 @@ class ClaudeWorker:
                         c.report('status','Streaming')
                     return
             self.append(owner, 'thinking', 'Wait silently for the result. No action verified yet.')
+            prior_goal = self.objective, self.refinements.copy()
             if s.goal:
                 if s.goal.signal in ('stop','mute'):
                     self.objective = ''
@@ -582,7 +583,13 @@ class ClaudeWorker:
                 self.decisions = 0
             async with asyncio.timeout_at(self.active_end) as timer:
                 result = await self.conversation(gen, owner, timer)
-            if self.current(gen) and (not s.cancel.is_set() or s.finished_turn == self.turn):
+            if result is None and self.current(gen):
+                # A delegated aside must not become the next request's objective or history.
+                self.objective, self.refinements = prior_goal
+                self.request = ''
+                c.report('status','Streaming')
+                return
+            if result is not None and self.current(gen) and (not s.cancel.is_set() or s.finished_turn == self.turn):
                 self.append(owner, 'commentary', result)
                 c.report('status', 'Streaming')
         except asyncio.CancelledError:
@@ -842,6 +849,8 @@ class ClaudeWorker:
                     normal_end = self.active_end
                 else:
                     output = await self.tool(gen, use['name'], use['input'])
+                if use['name']=='ignore_turn' and json.loads(output[0]['text'])['status']=='ignored':
+                    return None
                 if use['name']=='end_live' and c.stop.is_set():
                     return ''
                 if use['name']=='public_lookup':

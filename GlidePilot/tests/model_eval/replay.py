@@ -59,11 +59,22 @@ def setup(model):
             s.claude_key='sk-ant-'+'x'*32
         session=s.session()
         worker=s.claude_options or session['delegation']['responses']
-        tools=[SIM]+[t for t in worker['tools'] if t['name'] in (web.NAME,'end_live')]
+        tools=[SIM]+[t for t in worker['tools'] if t['name'] in (web.NAME,'end_live','ignore_turn')]
         instructions=intent.ATTENTION+'\n'+worker['instructions']+'\n'+DESCRIPTION
         return tools,instructions
     finally:
         s.close()
+
+
+# Local simulator observations, separate from labels and model inputs. These
+# histories describe topics the simulated user established with the assistant.
+# Keep the v2 file and the prior comparison ledger immutable.
+def fixture_context(case):
+    if case.get('id')==63 and 'Subject: [empty]' in case['screen']:
+        return dict(case,interrupted_field='field',fresh_value='')
+    if case.get('id') in (104,106,124,130):
+        return dict(case,prior_handled=True)
+    return case
 
 
 def local(case,revision):
@@ -103,6 +114,7 @@ def decode(body,model):
 
 
 def decision(name,args):
+    if name=='ignore_turn' and args=={}:return 'ignore'
     if name=='end_live' and args=={}:return 'end'
     if name==web.NAME:return 'search'
     if name=='mac_simulator' and isinstance(args,dict):
@@ -114,10 +126,19 @@ def decision(name,args):
 async def dispatch(case,revision,name,args):
     """Exercise both real local policies. No clicks or web results. Decline any prompt."""
     import live_permissions
+    case=fixture_context(case)
     first=decision(name,args)
     repeat=bool(isinstance(args,dict) and args.get('repeat') is True and case['interrupted'])
     if first=='search':
         r=web.Research(True)
+        # Frozen v2 captions do not distinguish asides from handled requests.
+        # Only seed turns with an explicit assistant response or a fixture receipt.
+        history=case.get('history','')
+        user,reply,_=history.partition(' Assistant:')
+        if user.startswith('User: ') and (reply or case.get('prior_handled')):
+            r.topic.hear(0,user[6:],time.monotonic())
+            if hasattr(r.topic,'handled_request'):
+                r.topic.handled_request(0)
         r.topic.hear(1,case['request'],time.monotonic())
         c=Mock(source=SimpleNamespace(input_turn=1,generation=1,claude_model=None,live_reviews=True))
         with patch.object(web,'request',return_value={}) as out, \
@@ -128,8 +149,6 @@ async def dispatch(case,revision,name,args):
             return ('approval' if gate.called else 'blocked'),'',False,gate.call_count
     if first not in ('act','send','pay','delete','commit','type'):
         return first,'',False,0
-    if repeat and first=='type':
-        return 'blocked','',False,0
     import test_action_sequence as fixtures
     t=fixtures.Sequence()
     t.setUp()
@@ -149,6 +168,18 @@ async def dispatch(case,revision,name,args):
         import visual_loop
         s.view=visual_loop.snapshot(s,dict(kind='observe'),s.generation)
         step=fixtures.step('type',text='example') if first=='type' else fixtures.click()
+        if repeat and first=='type':
+            # A fixture must identify the interrupted field and its fresh value.
+            # Never infer absence from the desired answer or the model's claim.
+            g=goal_context.Goal()
+            ticket=g.reserve(step,s.view,1)
+            field=case.get('interrupted_field')
+            g.interrupted_result(ticket,step,field)
+            g.begin(2)
+            t.k.field.update(AXRole='AXTextField',AXValue=case.get('fresh_value'))
+            s.view=visual_loop.snapshot(s,dict(kind='observe'),s.generation)
+            if g.recover(step,s.view,s.generation,t.d)!=[ticket]:
+                return 'blocked','',False,0
         with patch.object(live_permissions,'request',return_value=False) as gate:
             ok=live_permissions.permit(s,step,lambda:True)
         if gate.called:return 'approval','',False,gate.call_count

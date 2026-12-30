@@ -1435,7 +1435,7 @@ class DesktopSource:
         elif self.voice_goals and self.goal and self.actions:
             allowed+=('proactive_goals',)
         if self.live_reviews and self.voice_end_enabled and not getattr(self,'one_shot',False) and not self.goals_only:
-            allowed+=('end_live','answer_review')
+            allowed+=('end_live','answer_review','ignore_turn')
         if self.research and self.research.enabled:
             allowed+=(public_lookup.NAME,)
         if item.get('name') not in allowed or not isinstance(identity,str) or not identity:
@@ -1487,6 +1487,26 @@ class DesktopSource:
                 if not cancel.is_set() and gen==self.generation and self.live_reviews:
                     if item.get('name')=='answer_review':
                         await self.answer_review(c,item,gen,seq,cancel)
+                        return
+                    if item.get('name')=='ignore_turn':
+                        turn=self.input_turn
+                        try:
+                            empty=json.loads(item.get('arguments'))=={}
+                        except (TypeError,ValueError):
+                            empty=False
+                        if not empty or not turn or self.closed or self.stop.is_set() or time.monotonic()>=c.deadline:
+                            self.return_tool(c,item['call_id'],seq,'blocked','No current turn.')
+                            return
+                        if self.research:
+                            self.research.topic.ignore(turn)
+                        self.finished_turn=c.closed_turn=turn
+                        self.cancel_reason='already_done'
+                        cancel.set()
+                        self.waiting_since=self.gap_since=None
+                        c.aside=True
+                        c.report('aside',True)
+                        self.return_tool(c,item['call_id'],seq,'ignored',
+                                         'Stay silent. Wait for the next request.',private=True)
                         return
                     if self.pending_review and self.pending_review.answer_turn:
                         # Claude takes a synthetic opening observation before the
@@ -1553,7 +1573,7 @@ class DesktopSource:
             self.log('tool.exception',exc=exc,seq=seq)
             c.fail('Could not return the desktop result to Live.')
         finally:
-            if item.get('name') in ('end_live','answer_review',public_lookup.NAME) and self.claude_model:
+            if item.get('name') in ('end_live','answer_review','ignore_turn',public_lookup.NAME) and self.claude_model:
                 c.claude.receive(dict(call_id=item['call_id'],output='{"status":"cancelled","result":"Cancelled."}'))
             self.pending.pop(item['call_id'],None)
             self.navigating.discard(item['call_id'])

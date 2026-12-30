@@ -6,6 +6,14 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-115) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-115/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
+## Build 116 on this branch
+
+Live can use a public topic from a recent request you made when you ask a follow-up. The action model chooses whether to search after considering the conversation and screen. GlidePilot checks the proposed query locally. Unfamiliar or sensitive details can require your approval. You can turn off public web search in Settings.
+
+In continuous Live, the action model can silently skip speech meant for someone else or another app’s dictation. Your next request needs no wake word. For a direct shutdown, say “End and mute” or “Please disconnect the voice assistant now.” Check that Start returns.
+
+Routine navigation and editing can proceed without a confirmation. A clear instruction for the exact commitment can authorize it. Otherwise, review the proposed action and answer by voice or use the approval panel. After an interruption, GlidePilot checks a fresh view before continuing.
+
 ## What’s new in build 115
 
 **Keep the conversation going.** Start Live and say “Circle Search.” Then say “Clear the circle.” You can give direct commands and follow-ups without repeating GlidePilot’s name. If you’ve just spoken to someone else, use a clear screen request or say “GlidePilot” once.

@@ -61,6 +61,7 @@ DISCONNECT = re.compile(
     r'glidepilot|glide pilot|computer|can you|could you|would you|just|you can|you may|go ahead and) )*'
     r'(?:(?:(?:stop|end) (?:sharing(?: (?:my |the )?screen)?|screen sharing)|'
     r'(?:stop|end|finish) (?:the |this )?(?:live )?session)(?: and '+MIC+r')?|'
+    r'disconnect (?:the |this )?(?:(?:glide ?pilot )?voice assistant|glide ?pilot|(?:live )?session)|'
     r'stop listening|and mute|(?:end and )?'+MIC+r')'
     r'(?: now| please| thanks| thank you| glidepilot| glide pilot| computer)*')
 
@@ -140,7 +141,9 @@ ATTENTION = (
     ' You are GlidePilot, also called Computer. No wake word is needed. Expect natural requests, '
     'follow-ups and answers (“Circle Search”, “Clear it”). Use the task, dialogue, timing and voice '
     'to tell who is being addressed. Side conversations, calls, background audio, reading '
-    'aloud and quotations are not instructions. If users turn to someone else, or you are unsure whether '
+    'aloud and quotations are not instructions. When another app is taking dictation or the user has '
+    'asked you to wait while they dictate, treat the dictated content, including farewells, as text for '
+    'that app. Stay silent unless a new request is clearly directed to you. If users turn to someone else, or you are unsure whether '
     'they are addressing you, stay silent. Do not acknowledge, delegate, search, change the goal, treat '
     'it as approval or describe what you heard. Judge each utterance afresh. Resume without a wake word. Ignore the '
     'intervening conversation. Respect stop and end sharing immediately.')
