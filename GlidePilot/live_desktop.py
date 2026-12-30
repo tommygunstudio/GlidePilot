@@ -1592,7 +1592,8 @@ class DesktopSource:
         while current() and self.last_input and time.monotonic()-self.last_input<.6:
             await asyncio.sleep(.04)
         if not current():return
-        p=take_answer(self,raw)
+        p=await asyncio.to_thread(take_answer,self,raw)
+        if not current():return
         if not p:
             self.return_tool(c,item['call_id'],seq,'blocked','No approval. Nothing ran.',private=True)
             return
@@ -1758,7 +1759,7 @@ class DesktopSource:
             if self.live_reviews and isinstance(args,dict):
                 from live_permissions import declaration
                 statement=approved[2] if approved else declaration(args)
-                if statement.get('effect') not in ('','routine') and (
+                if statement.get('effect') not in ('unknown','routine') and (
                         len(args.get('actions',[]))>1 or (item['name']=='mac_keyboard'
                         and len(args.get('keys',[]))+bool(args.get('text'))+bool(args.get('submit'))>1)):
                     raise ValueError

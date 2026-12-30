@@ -32,7 +32,8 @@ class Sequence(unittest.IsolatedAsyncioTestCase):
     def send(self,*steps):
         self.id+=1
         item=dict(type='function_call',name='mac_control',call_id='sequence'+str(self.id),
-                  arguments=json.dumps(dict(actions=steps)))
+                  arguments=json.dumps(dict(actions=steps,**(
+                      dict(effect=self.model_effect) if hasattr(self,'model_effect') else {}))))
         event=dict(type='response.output_item.done',item=item)
         self.c.message(json.dumps(dict(type='response.event',event=event)))
 

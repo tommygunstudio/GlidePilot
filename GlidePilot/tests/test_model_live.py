@@ -99,7 +99,7 @@ class ModelSearch(unittest.IsolatedAsyncioTestCase):
         self.model.side_effect=[test_claude.tool(web.NAME,dict(query='Oslo tomorrow'))]
         with patch('live_permissions.approve',return_value=True) as approval:
             await self.start(name='next')
-            approval.assert_awaited_once()
+            approval.assert_not_awaited()
         self.assertIn('Oslo',self.model.call_args.kwargs['messages'][0]['content'][0]['text'])
         self.assertEqual(self.request.await_args.args[0],'Oslo tomorrow')
 
@@ -330,7 +330,8 @@ class InterruptedGroups(unittest.IsolatedAsyncioTestCase):
     async def test_trash_approval_shows_resolved_path(self):
         await self.request('Review')
         self.t.s.live_reviews=True
-        item=Mock(path='/mock/Contract.txt')
+        from pathlib import Path
+        item=Mock(path=Path('/mock/Contract.txt'))
         with patch.object(self.t.s.controls.files,'resolve',return_value=item), \
                 patch.object(live_permissions,'request',return_value=False) as approval:
             self.assertFalse(live_permissions.permit(self.t.s,dict(kind='file_trash',source='F1'),lambda:True))
@@ -347,6 +348,7 @@ class InterruptedGroups(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_approval_for_ordinary_navigation(self):
         await self.request('Inspect')
+        self.t.f.model_effect='routine'
         self.t.s.live_reviews=True
         with patch.object(live_permissions,'request',return_value=False) as approval:
             self.assertEqual((await self.t.f.run_plan(key('cmd+[')))['status'],'delivered')

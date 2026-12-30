@@ -14,7 +14,7 @@ POLL_SECONDS=.25
 TYPES=('any','app','folder','file')
 FIELDS={
     'operation':{'type':'string','enum':list(OPS),'description':'Use wait_download after starting a download. Give a folder in source (usually Downloads), filename words in name and page 0. Waits locally for a finished file. Use open with a standard folder shortcut to open that folder directly.'},
-    'source':{'type':'string','description':'Use a file ref like F1. For find/list use a folder ref or path. Empty find scope searches the Mac. info also accepts a known absolute or ~/ path. Shortcuts include Downloads, Desktop, Applications, Documents, Home, iCloud, Volumes. For create_folder use the parent.'},
+    'source':{'type':'string','description':'Use a file ref like F1. For find/list use a folder ref or path. On Mac, empty find scope uses the visible Finder folder if available. For trash use a single comma-separated list of all refs in one request (up to 12). info also accepts a known absolute or ~/ path. Shortcuts include Downloads, Desktop, Applications, Documents, Home, iCloud, Volumes. For create_folder use the parent.'},
     'name':{'type':'string','description':'Filename words or extension to find. Optional filter for list. For rename/create_folder give a single new name. Optional new basename for copy/move. Empty otherwise.'},
     'destination':{'type':'string','description':'For move or copy give the existing destination folder ref or path. For open optionally give an app ref to open a document with. Empty otherwise.'},
     'category':{'type':'string','enum':list(TYPES),'description':'Filter find/list results. Use any otherwise.'},
@@ -49,8 +49,18 @@ def file_args(data):
                      name in ('.','..') or '/' in name or ':' in name or not name.isprintable()):raise ValueError
     if op in ('copy','move') and not data['destination']:raise ValueError
     if op not in ('open','copy','move') and data['destination']:raise ValueError
+    if op=='trash' and not WINDOWS and ',' in data['source']:
+        trash_refs(data['source'])
     if op=='find' and '/' in name:raise ValueError
     return dict(data,kind='file_'+op)
+
+def trash_refs(value):
+    refs=value.split(',')
+    if (len(refs)>12 or len(set(refs))!=len(refs)
+            or not all(re.fullmatch(r'F[1-9][0-9]*',r) for r in refs)):
+        raise ValueError('Expected distinct file references')
+    return refs
+
 
 class Issue(Exception):pass
 
@@ -281,6 +291,7 @@ class FileService:
         self.home=home or Path.home()
         self.refs={}
         self.ids={}
+        self.folder_hint=None
         self.counter=0
         self.pages={}
         self.started_ns=time.time_ns()
@@ -357,6 +368,53 @@ class FileService:
         if '..' in p.parts or rest.startswith('/'):raise Issue('bad_path')
         # Resolve ancestor links, but retain the identity of a final link.
         return Item.capture(p.parent.resolve(strict=True)/p.name)
+
+    def finder_folder(self):
+        if WINDOWS or not getattr(self.s,'live_reviews',False):return None
+        from urllib.parse import urlsplit,unquote
+        from window_index import attribute
+        try:
+            driver=self.s.driver
+            pid,app=driver.foreground()
+            if app!='Finder':return None
+            ax=driver.ax
+            win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
+            url=urlsplit(str(attribute(ax,win,'AXDocument') or ''))
+            if url.scheme=='file' and url.netloc in ('','localhost'):
+                path=Path(unquote(url.path))
+                if path.is_dir():return path.resolve()
+            return self.folder_hint
+        except (AttributeError,ValueError,OSError):
+            return None
+
+    def trash_items(self,value):
+        items=[self.resolve(ref,ref_only=True) for ref in trash_refs(value)]
+        folder=self.finder_folder()
+        paths=[i.path for i in items]
+        for item in items:
+            p=item.path
+            if (p.parent==p or p==self.home or os.path.ismount(p) or item.category=='special'
+                    or not str(p).isprintable() or Path(__file__).resolve().is_relative_to(p)
+                    or paths.count(p)>1 or any(other in p.parents for other in paths)
+                    or (folder and not p.parent.resolve().is_relative_to(folder))):
+                raise Issue('invalid_target')
+        return items
+
+    def trash_group(self,value,ok):
+        items=self.trash_items(value)
+        completed=[]
+        for item in items:
+            try:
+                item.verify()
+                check(ok)
+                native_trash(item.path)
+                self.pages.clear()
+                if os.path.lexists(item.path):raise Issue('trash_failed')
+                completed.append(str(item.path))
+            except (Issue,OSError):
+                return ('File error trash_failed. Partial effects possible. Verified moves to Trash: '+json.dumps(completed,ensure_ascii=False)+
+                        '. Stopped at '+json.dumps(str(item.path),ensure_ascii=False)+'. Inspect before retrying. No later items attempted.')
+        return f'Verified {len(items)} item(s) moved to Trash: '+json.dumps(completed,ensure_ascii=False)
 
     def search(self,a,ok):
         scope=self.resolve(a['source']) if a['source'] else None
@@ -585,6 +643,9 @@ class FileService:
             check(ok)
             file_args({k:v for k,v in a.items() if k!='kind'})
             op=a['operation']
+            if op=='find' and not a['source']:
+                folder=self.finder_folder()
+                if folder:a=dict(a,source=str(folder))
             previous,self.last_partial=self.last_partial,None
             if op in ('find','list','wait_download'):
                 if op=='wait_download':
@@ -622,6 +683,8 @@ class FileService:
 
     def action(self,a,ok):
         op=a['operation']
+        if op=='trash' and not WINDOWS and getattr(self.s,'live_reviews',False):
+            return self.trash_group(a['source'],ok)
         shortcut=op=='open' and a['source'].casefold() in shortcuts(self.home)
         src=self.resolve(a['source'],ref_only=not shortcut and op not in ('info','create_folder'))
         if shortcut and src.category!='folder':raise Issue('not_folder')
@@ -636,6 +699,7 @@ class FileService:
                 reveal_item(p)
                 return 'Requested File Explorer selection. Verify on screen.'
             if not self.s.driver.workspace.selectFile_inFileViewerRootedAtPath_(str(p),''):raise Issue('open_failed')
+            self.folder_hint=p.parent
             return 'Requested Finder selection. Verify on screen.'
         if op=='open':
             if any(part.casefold().endswith(PARTIAL) for part in p.parts):
@@ -677,6 +741,7 @@ class FileService:
                         if url and Path(str(url.path())).resolve()==p:
                             return 'Verified app running from '+a['source']+'. Check its visible state.'
                     time.sleep(.08)
+            if src.category=='folder':self.folder_hint=p
             return 'Requested open of '+a['source']+'. macOS accepted it. Verify the result on screen.'
         if op=='create_folder':
             if src.category!='folder':raise Issue('not_folder')

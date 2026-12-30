@@ -6,18 +6,22 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-116) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## What’s new in build 116
+## Local preview for build 117
+
+The public download remains build 116.
 
 Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePilot can reuse the answer or look up the same public topic again. The action model considers your request, recent conversation and screen before choosing whether to search.
 
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| A review appears | Say “yes” or “no” for that one step. Check the target and content first. |
+| A review appears | Check the exact details. Answer by voice only when offered. Payments and permanent deletion always require a click. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
-Routine navigation and plain text edits generally proceed without a prompt. A clear instruction to send, pay or delete can authorize that action when the target and details match. In Quick Command, use the review panel because the microphone has already closed.
+Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It checks each file again before moving it and stops if a move fails. Emptying the Bin requires a click.
+
+During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
 
 GlidePilot can misjudge who you’re speaking to. Silence does not mute the microphone. Mute it for private conversations and switch off **Settings → Action AI → Public web search** before discussing sensitive material.
 

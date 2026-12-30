@@ -700,8 +700,9 @@ class StreamPanel:
         w=review.target
         if review.kind in ('public_search','live_action'):
             search=review.kind=='public_search'
-            voice=not getattr(self,'command',False)
+            voice=not getattr(self,'command',False) and not getattr(review,'click_only',False)
             title=('Search this exact query?' if search else 'Allow this action once?')+(' Say yes or no.' if voice else '')
+            if getattr(review,'click_only',False):title+=' Click required.'
             if not host.WINDOWS:
                 # A normal Tk button can switch the front app and invalidate
                 # the exact control and screenshot the user is approving.

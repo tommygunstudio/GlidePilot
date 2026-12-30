@@ -68,22 +68,40 @@ MAX_SEARCHES = 2
 CREDENTIAL = re.compile(
     r'\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ[A-Za-z0-9_-]+\.)\S+'
     r'|-----BEGIN [\w ]*PRIVATE KEY'
-    r'|\bbearer\s+[a-z0-9._+/-]{3,}|\bbasic\s+[a-z0-9+/]{12,}={0,2}'
+    r'|\bbearer\s+(?!bonds?\b)[a-z0-9._+/-]{3,}|\bbasic\s+(?=[a-z0-9+/]*[0-9+/=])[a-z0-9+/]{12,}={0,2}'
     r'|\b(?:password|passwd|passphrase|pwd|passcode|secret|(?:api|access|private)[ _-]?key|'
     r'(?:access[ _-]?)?token|authorization|recovery phrase|seed phrase|mnemonic)'
-    r'(?:\s*(?:is\b|[:=])\s*\S+|\s+(?!is\b|for\b|on\b|in\b|with\b|reset\b|manager\b|policy\b|'
-    r'usage\b|authentication\b|instead\b|or\b|to\b|and\b|from\b|of\b|security\b|rotation\b)'
-    r'["“\']?[^\s?!.,;]+)'
+    r'\s*(?:is\b|[:=])\s*\S+'
+    r'|^(?:password|passwd|passphrase|pwd|passcode|api key|token) (?!managers?\b|limits?\b|policy\b|reset\b|security\b)\S+$'
     r'|\b(?:pin|cvv|cvc|otp|one[ -]?time(?: code| password)?|security code|verification code|'
     r'(?:bank )?account(?: (?:no|number))?|routing number|card number|iban|ssn)\b'
     r'(?:\s*(?:is\b|[:=#.])\s*|\s+)(?:[a-z]{2}\s*)?\d'
-    r'|\b[a-z]{2}\d{2}(?:[ -]?[a-z0-9]){11,30}\b'
-    r'|(?<!\d)(?:\d[ .-]?){9,}|(?<!\d)\d{6}(?!\d)|\b[a-z0-9_=-]{32,}\b',re.I)
+    r'|(?<!\d)\d{3}[ -]?\d{2}[ -]?\d{4}(?!\d)|\b[a-z0-9_=-]{32,}\b',re.I)
 DOUBTFUL = re.compile(
     r'[@/\\=<>]|https?:|www\.|(?:\d[ .-]?){5,}|\b[a-z0-9_-]{22,}\b|'
     r'\b(?:private|personal|confidential|internal|patient|localhost|inbox|clipboard|'
-    r'customer|account number|api key|password|token|passcode|secret|pin|otp)\b|'
+    r'customer|account number|api key|password(?! managers?\b)|token(?! limits?\b)|passcode|secret(?! garden\b)|pin|otp)\b|'
     r'\b(?:my|our)\s+(?:account|bank|email|address|appointment|salary|calendar|messages?|phone)\b',re.I)
+
+
+def sensitive(text):
+    if CREDENTIAL.search(text):return True
+    for match in re.finditer(r'(?<!\d)(?:[0-9][ .-]?){12,18}[0-9](?!\d)',text):
+        digits=[int(c) for c in match[0] if c.isdigit()]
+        if sum(d if i%2==0 else 2*d-(9 if d>=5 else 0)
+               for i,d in enumerate(reversed(digits)))%10==0:return True
+    for match in re.finditer(r'\b[a-zA-Z]{2}[0-9]{2}(?:[ -]?[a-zA-Z0-9]){11,30}\b',text):
+        # A natural-language suffix can follow a valid account number.
+        for end in range(15,len(match[0])+1):
+            if end<len(match[0]) and match[0][end] not in ' -':continue
+            fragment=match[0][:end]
+            groups=re.split('[ -]',fragment)
+            if len(groups)>1 and (any(len(g)!=4 for g in groups[:-1]) or len(groups[-1])>4):continue
+            code=''.join(groups).upper()
+            if len(code)<15:continue
+            number=''.join(str(int(c,36)) for c in code[4:]+code[:4])
+            if int(number)%97==1:return True
+    return False
 
 
 def unsafe(text):
@@ -91,11 +109,30 @@ def unsafe(text):
     if not isinstance(text,str) or not text.strip() or len(text)>300:
         return True
     norm=unicodedata.normalize('NFKC',text)
-    return not norm.isprintable() or bool(CREDENTIAL.search(norm))
+    return not norm.isprintable() or sensitive(norm)
 
 
 def doubtful(text):
     return bool(DOUBTFUL.search(unicodedata.normalize('NFKC',text)))
+
+
+def followup(q,prior,current):
+    # Preserve a contiguous subject (including any version), and allow
+    # grammatical changes around it. Never add names or numbers from a view.
+    def tokens(s):
+        return re.findall(r'\w+(?:[.+-]\w+)*',s)
+    words=tokens(q)
+    before=tokens(prior)
+    after=tokens(current)
+    if not words or not after or len(words)>50:return False
+    glue=set('a an the is are was were of in on at for to with do does it its they their this that'.split())
+    allowed=set(after)|glue
+    if 'day' in after or 'when' in after:allowed.update(('date','next'))
+    extra=[i for i,w in enumerate(words) if w not in allowed]
+    if not extra or not (set(words)&(allowed-glue)):return False
+    subject=words[extra[0]:extra[-1]+1]
+    if len(subject)==1 and 'to' in before and len(set(before)-glue)>2:return False
+    return any(before[i:i+len(subject)]==subject for i in range(len(before)))
 
 
 class Topic:
@@ -116,7 +153,7 @@ class Topic:
     def handled_request(self,turn):
         # Freeze exactly the suffix-free caption delivered to the worker.
         # Later microphone deltas never inherit that provenance.
-        if self.turn==turn and self.words and self.ignored!=turn:
+        if self.turn==turn and self.words and self.ignored!=turn and not self.handled:
             self.handled=(self.at,self.words)
 
     def hear(self,turn,delta,now):
@@ -142,7 +179,7 @@ class Topic:
 
         def excerpt(text,words):
             # Do not let a truncated version or a credential value stand alone.
-            return (not CREDENTIAL.search(words) and
+            return (not sensitive(words) and
                     re.search(r'(?<!\w)(?<!\d\.)'+re.escape(text)+r'(?!\w|\.\d)',words))
 
         def trim(text):
@@ -151,17 +188,21 @@ class Topic:
         current=norm(self.words)
         if self.at is not None and now-self.at<=300 and excerpt(q,current):
             return True
-        # The only permitted splice is one prior phrase + the whole current
+        # Also accept one prior phrase plus the whole current
         # question. Neither the screen nor model-generated text is a source.
         suffix=' '+trim(current)
         joined=(self.at is not None and now-self.at<=300 and suffix.strip()
-                and trim(q).endswith(suffix) and not CREDENTIAL.search(current)
+                and trim(q).endswith(suffix) and not sensitive(current)
                 and not doubtful(current))
         topic=trim(q)[:-len(suffix)] if joined else ''
         for at,words in self.recent:
             if now-at>300:
                 continue
             prior=norm(words)
+            if (self.at is not None and now-self.at<=300
+                    and not any(sensitive(s) or doubtful(s) for s in (prior,current))
+                    and followup(q,prior,current)):
+                return True
             if excerpt(q,prior) or (topic and not doubtful(prior) and excerpt(topic,prior)):
                 return True
         return False

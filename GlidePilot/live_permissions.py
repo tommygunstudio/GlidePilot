@@ -2,6 +2,7 @@
 import asyncio
 import re
 import time
+from review_check import decide
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -40,6 +41,9 @@ def configure(session,worker,continuous):
             commitment_text=dict(type='string',description='Exact visible draft or transaction detail for that commitment, else empty.'))
         schema['required'].extend(['effect','authorization','commitment_target','commitment_text'])
     worker['instructions']+=(
+        ' For Finder cleanup, stay inside the current folder. Never substitute installed apps for downloads. '
+        'Collect all matching items first, then use ONE mac_files trash call with all refs separated by commas. '
+        'Never split one cleanup request into individual approvals. Report only verified moves and counts. '
         ' Declare sending, payment, deletion or other commitment even for unlabeled controls or shortcuts. '
         'Use a single separate step for a commitment. Ordinary navigation and editing are routine. '
         'Only a clear current user instruction for this exact target and content can authorize it. '
@@ -53,7 +57,9 @@ def configure(session,worker,continuous):
             'If a requested time zone, amount or target is unclear, check evidence and ask one precise '
             'question if unresolved. A timeout cannot establish that a transfer failed. Never retry it.')
         session['instructions']+=(
-            ' When the local permission panel appears, delegate a direct verbal answer to that question, '
+            ' Only a panel offering voice accepts speech. Payment, permanent deletion and emptying the Bin '
+            'always require a physical click in the approval panel. Do not repeat a question already shown. '
+            'When the local panel offers voice, delegate a direct verbal answer to that question, '
             'including a short yes or no. Keep unrelated conversation silent. New requests supersede the question.')
         worker['instructions']+=(
             ' When the latest user utterance answers a pending local review, call answer_review alone. '
@@ -66,6 +72,7 @@ def declaration(raw):
     data={k:raw.pop(k,'') for k in ('effect','authorization','commitment_target','commitment_text')}
     if not all(isinstance(v,str) for v in data.values()) or data['effect'] not in ('',*EFFECTS):
         raise ValueError
+    if not data['effect']:data['effect']='unknown'
     return data
 
 
@@ -84,6 +91,7 @@ def request(source,kind,detail,current):
         return False
     review=Review(kind,detail)
     review.shown=None
+    review.click_only=bool(kind=='live_action' and source.review_action[1].click_only)
     pending=Pending(review,source.input_turn,time.monotonic()+30,
                     source.review_action if kind=='live_action' else None)
     source.pending_review=pending
@@ -110,7 +118,7 @@ def hearing(source,now):
     p=getattr(source,'pending_review',None)
     if not isinstance(p,Pending) or p.answer_turn is not None:
         return False
-    if (p.review.done.is_set() or not p.review.shown or now<=p.review.shown or now>=p.until
+    if (getattr(p.review,'click_only',False) or p.review.done.is_set() or not p.review.shown or now<=p.review.shown or now>=p.until
             or source.input_turn!=p.turn):
         source.pending_review=None
         p.review.answer(False)
@@ -123,11 +131,18 @@ def take_answer(source,raw):
     p,source.pending_review=source.pending_review,None
     if not isinstance(p,Pending) or p.answer_turn!=source.input_turn or not source.research:
         return None
+    if getattr(p.review,'click_only',False):return None
     topic=source.research.topic
     if (time.monotonic()>=p.until or topic.turn!=p.answer_turn or topic.began<=p.review.shown
             or not isinstance(raw,dict) or set(raw)!={'allow','reply'} or raw['allow'] is not True
             or not isinstance(raw['reply'],str) or not exact(raw['reply'],topic.words)):
         return None
+    words=topic.words
+    question=('Allow this exact public search? ' if p.review.kind=='public_search'
+              else 'Allow this action once? ')+p.review.target
+    if decide(source,'reply',question=question,reply=words)!='allow':return None
+    if (time.monotonic()>=p.until or source.input_turn!=p.answer_turn
+            or topic.turn!=p.answer_turn or topic.words!=words):return None
     return p
 
 
@@ -145,10 +160,25 @@ FIELDS=('AXSearchField','AXTextArea','AXTextField','AXComboBox')
 
 
 def consequence(label):
-    if re.search(r'\b(?:send|reply all|forward message)\b',label,re.I):return 'send'
-    if re.search(r'\b(?:pay|buy|purchase|checkout|place order|transfer funds)\b',label,re.I):return 'pay'
-    if re.search(r'\b(?:delete|remove|erase|trash|discard|destroy|empty bin)\b',label,re.I):return 'delete'
-    if COMMIT.search(label):return 'commit'
+    # Retain local, unambiguous accelerators. Never scan data rows for verbs.
+    label=label.strip(' .…').casefold()
+    if re.fullmatch(r'send|reply all|forward message',label):return 'send'
+    if re.fullmatch(r'pay( now)?|buy|purchase|checkout|place order|transfer funds',label):return 'pay'
+    if re.fullmatch(r'delete|remove|erase|trash|discard|destroy|empty bin',label):return 'delete'
+    if COMMIT.fullmatch(label):return 'commit'
+
+
+def classify(source,role,name,context,cache):
+    if role not in ('AXButton','AXMenuItem','AXMenuButton','AXPopUpButton','AXSplitGroup',
+                    'AXRadioButton','AXUnknown',None):return None
+    known=consequence(name)
+    if known:return known
+    if not name:return 'unknown'
+    identity=(role,name,context)
+    if identity not in cache:
+        cache[identity]=decide(source,'control',role=role,label=name,context=context)
+    result=cache[identity]
+    return None if result=='routine' else result
 
 
 @dataclass(frozen=True)
@@ -160,63 +190,78 @@ class Target:
     content:str=''
     verified:bool=False
 
+    @property
+    def click_only(self):
+        # A reversible move through the file service is distinct from UI deletion.
+        return self.effect!='send' and self.control[0]!='file_trash'
+
     def detail(self):
+        if self.control[0]=='file_trash':
+            return f'Move to Bin ({len(self.control[2])})'+'\n'+self.control[1]
         text=' · '.join(str(x) for x in (self.effect.title(),self.anchor[1],self.control[1],
                                           self.recipient,self.content[:110]) if x)
         return text[:295]+('…' if len(text)>295 or len(self.content)>110 else '')
 
 
-def target(source,step,declared='routine',control=None):
+def target(source,step,declared='routine',control=None,cache=None):
     from action_sequence import target as locate
     from accessible_controls import label
     from mac_actions import key_name
     from window_index import attribute
     kind=step['kind']
-    forced=declared if declared in EFFECTS[1:] else None
+    forced=declared if declared in (*EFFECTS[1:],'unknown') else None
+    if cache is None:cache={}
+    if kind in ('file_find','file_info','file_list','file_wait_download','observe','scroll','inspect_controls'):return
     if kind in ('sequence','keyboard','chat_prepare','log_view'):return
     if kind=='activate_control' and control is None:return  # checked at the resolved AX element
     if kind not in ('key','click','double_click','right_click','middle_click','activate_control',
                     'file_trash','chat_send') and not forced:return
     d=source.driver
-    pid,app=d.foreground()
-    wid,_=d.front_window(pid)
+    # A sheet, popup or Dock menu can be owned by a different process and
+    # belong to a non-zero window layer. Use the actual topmost hit.
+    pointer=kind in ('click','double_click','right_click','middle_click')
+    if pointer:
+        location=locate(source,source.view,step,layers=True)
+        if not location:raise ValueError('No window at point')
+        hit,pos=location
+        pid,wid=hit[0],hit[1][0]
+        app=None
+    else:
+        pid,app=d.foreground()
+        wid,_=d.front_window(pid)
     if not wid:raise ValueError
     window=next(w for w in d.windows() if w.get('kCGWindowNumber')==wid and w.get('kCGWindowOwnerPID')==pid)
+    if not app:app=window.get('kCGWindowOwnerName') or str(pid)
     title=window.get('kCGWindowName') or ''
     anchor=(pid,app,wid,title)
     if kind=='file_trash':
         from file_service import Issue
         try:
-            item=source.controls.files.resolve(step['source'],ref_only=True)
-        except Issue as exc:
-            raise ValueError('Stale file reference') from exc
-        return Target('delete',anchor,(kind,str(item.path),getattr(item,'identity',None)),str(item.path))
+            files=source.controls.files
+            items=files.trash_items(step['source'])
+        except (Issue,OSError) as exc:
+            raise ValueError('Stale or out-of-folder file reference') from exc
+        paths='\n'.join(str(item.path) for item in items)
+        return Target('delete',anchor,(kind,paths,tuple(i.identity for i in items)))
     ax=d.ax
     focused=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedUIElement')
     el=focused
     if control is not None:
         el=control
-    elif kind in ('click','double_click','right_click','middle_click'):
-        location=locate(source,source.view,step)
-        if not location:
-            # Cross-window activation and popup menus are validated by the
-            # native pointer path. Never rebind a granted commitment there.
-            if forced or source.review_resume:raise ValueError
-            return
-        hit,pos=location
+    elif pointer:
         err,el=ax.AXUIElementCopyElementAtPosition(ax.AXUIElementCreateSystemWide(),*pos,None)
-        if hit[0]!=pid or hit[1][0]!=wid:
-            if forced or source.review_resume or (el and consequence(label(ax,el))):raise ValueError
-            return
         if err or not el:
-            # Canvas and non-AX controls have no trustworthy native label.
-            # Ordinary input retains the native window and pixel checks.
-            if not forced and not source.review_resume:return
-            raise ValueError
+            if forced or source.review_resume:raise ValueError
+            # No readable label. Bind a click-only review to this window and point.
+            return Target('unknown',anchor,('point',str(pos),hit))
     if el is not None and ax.AXUIElementGetPid(el,None)!=(0,pid):raise ValueError
     role=attribute(ax,el,'AXRole') if el else None
     sub=attribute(ax,el,'AXSubrole') if el else None
     name=label(ax,el) if el else ''
+    def describe(key):
+        value=attribute(ax,el,key) if el else None
+        return value[:100] if isinstance(value,str) and value!=name else ''
+    context=(app,describe('AXDescription'),describe('AXHelp'))
     action=None
     bound=source.controls.chat.bound
     if bound and (bound.pid,bound.wid)!=(pid,wid):bound=None
@@ -226,22 +271,25 @@ def target(source,step,declared='routine',control=None):
         chord=key_name(step['text'])
         last=chord.split('+')[-1]
         editable=role in FIELDS
-        if last in ('delete','backspace','forwarddelete'):
+        if (last in ('enter','numpadenter') and app.casefold() in
+                ('terminal','iterm','iterm2','warp','ghostty','alacritty','kitty','wezterm')):
+            action='commit'
+        elif last in ('delete','backspace','forwarddelete'):
             if not editable or 'cmd+' in chord:action='delete'
         elif set(chord.split('+')) in ({'cmd','shift','d'},{'ctrl','d'},{'cmd','shift','s'}):
             action='commit'
         elif last in ('enter','numpadenter','space') and not (editable and last=='space'):
             if chord!='shift+enter':
-                action=consequence(name)
+                action=classify(source,role,name,context,cache)
                 if not action and last!='space' and 'AXSearchField' not in (role,sub):
                     if editable and (bound or MESSAGING.search(app+' '+title)):
                         action='send'
                     elif ('cmd+' in chord or 'ctrl+' in chord or role is None or
                             (role=='AXTextField' and not name)):
                         action='commit'
-    elif role not in FIELDS:
-        action=consequence(name)
-    action=action or forced
+    elif role not in FIELDS and kind!='right_click':
+        action=classify(source,role,name,context,cache)
+    if forced in ('pay','delete','commit') or not action:action=forced
     if not action:return
     field=bound.field if bound else focused
     if field and 'secure' in str(attribute(ax,field,'AXSubrole')).lower():
@@ -272,7 +320,7 @@ def target(source,step,declared='routine',control=None):
         dest=recipients[0][1]
     verified=bool(bound and bound.verified and not bound.attempted and body and body==bound.draft)
     control_id=attribute(ax,el,'AXIdentifier') if el else None
-    return Target(action,anchor,(role,name,el,control_id,field,win,document),dest,body,verified)
+    return Target(action,anchor,(role,name,el,control_id,field,win,document,context),dest,body,verified)
 
 
 def explicit(source,effect,statement):
@@ -283,11 +331,10 @@ def explicit(source,effect,statement):
     if (source.input_turn!=t.turn or not exact(statement['authorization'],t.words)
             or not effect.recipient or statement['commitment_target']!=effect.recipient
             or effect.content!=statement['commitment_text']):return False
-    if effect.effect=='send' and effect.content and effect.verified:return True
-    if effect.effect=='delete' and effect.control[0]!='file_trash':return False
-    # A non-bound target needs independent evidence in the current request.
-    return (effect.recipient.casefold() in t.words.casefold()
-            and (effect.effect=='delete' or bool(effect.content and effect.content.casefold() in t.words.casefold())))
+    if effect.effect!='send' or not effect.content or not effect.verified:return False
+    words=t.words
+    return (decide(source,'send',request=words,recipient=effect.recipient,draft=effect.content)=='allow'
+            and source.input_turn==t.turn and words==t.words)
 
 
 def permit(source,step,current,*,control=None):
@@ -298,17 +345,32 @@ def permit(source,step,current,*,control=None):
     declared=statement.get('effect','routine')
     approved=getattr(source,'review_resume',None)
     try:
-        effect=target(source,step,declared,control)
+        cache={}
+        effect=target(source,step,declared,control,cache)
+        if not current():return False
         if effect is None:
-            return approved is None or (step['kind']=='activate_control' and control is None)
+            if cache:
+                # A slow classification must not bless a different routine
+                # element that moved into the same spot during the check.
+                original=dict(cache)
+                if target(source,step,declared,control,cache) is not None or cache!=original:return False
+            return current() and (approved is None or (step['kind']=='activate_control' and control is None))
         if approved:
-            return (approved[0]==step and approved[1]==effect and current())
+            if approved[0]!=step or approved[1]!=effect or effect.click_only:return False
+            if step['kind']=='file_trash':source.trash_review_turn=source.input_turn
+            return current()
         if not explicit(source,effect,statement):
+            if not current():return False
+            # One exact manifest per cleanup turn. A spoken answer resumes
+            # only this manifest and must not invite a second per-item review.
+            if step['kind']=='file_trash':
+                if getattr(source,'trash_review_turn',None)==source.input_turn:return False
+                source.trash_review_turn=source.input_turn
             source.review_action=(step.copy(),effect,statement)
             try:
                 if not request(source,'live_action',effect.detail(),current):return False
             finally:
                 source.review_action=None
-        return current() and effect==target(source,step,declared,control) and current()
+        return current() and effect==target(source,step,declared,control,cache) and current()
     except (ValueError,TypeError,StopIteration,KeyError,AttributeError):
         return False

@@ -285,7 +285,8 @@ class Call:
         review=getattr(self.source,'pending_review',None)
         if review and getattr(review.review,'shown',None) and not getattr(review,'announced',False):
             review.announced=True
-            if self.ready and not self.stop.is_set() and not review.answer_turn:
+            if (self.ready and not self.stop.is_set() and not review.answer_turn
+                    and not getattr(review.review,'click_only',False)):
                 notice='gp_review_'+str(review.turn)
                 self.finish_notices.add(notice)
                 self.send(dict(type='session.thinking.append',delegation_id=None,
@@ -434,8 +435,8 @@ class Call:
                     if self.steer_finish:self.pending_report(self.progress_tail)
                     return
                 self.progress_tail=''
-                if who=='output' and e['delta'].strip() and getattr(self.source,'research',None):
-                    self.source.research.topic.handled_request(self.source.input_turn)
+                # Output may belong to a previous reply. Only the delegation
+                # bound to an input turn can establish search provenance.
                 if self.claude and who=='output' and e['delta']:
                     self.claude.output(e['delta'])
                 projects=getattr(self.source,'projects',None)
@@ -695,6 +696,9 @@ class Call:
             self.log('api.connect')
             answer=await self.negotiate(offer,key,peer.localDescription.sdp)
             self.log('api.accepted')
+            if offer is exchange and getattr(self.source,'live_reviews',False) is True:
+                from review_check import Checker
+                self.source.review_check=Checker(self,key)
             del key
             if self.stop.is_set(): return
             await asyncio.wait_for(peer.setRemoteDescription(RTCSessionDescription(sdp=answer,type='answer')),8)
@@ -723,6 +727,9 @@ class Call:
         finally:
             self.stop.set()
             self.search_key = ''
+            if getattr(self.source,'review_check',None) is not None:
+                self.source.review_check.key=''
+                self.source.review_check=None
             research=getattr(self.source,'research',None)
             if research and getattr(research,'clip',None) is not None:
                 research.clip.frames.clear()
