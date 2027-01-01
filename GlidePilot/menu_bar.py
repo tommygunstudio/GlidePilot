@@ -43,6 +43,7 @@ class State:
     primary: str
     mic: str = ''
     query: str = ''
+    question: str = ''
 
 
 SHORT_STATUS = {
@@ -123,6 +124,10 @@ def state(p):
             title = SHORT_STATUS.get(p.activity[0],title)
     if not muted and getattr(p,'aside',False) is True:
         title = 'Say “GlidePilot”'
+    question = ''
+    if not muted and getattr(getattr(p,'review',None),'voice_only',False) is True:
+        title = 'Yes or no?'
+        question = ' '.join(p.review.question.split())
     if p.local:
         mode = 'Local'
     if p.clip_name:
@@ -130,7 +135,7 @@ def state(p):
     elif not p.local and p.fees['text'].startswith('$2 alert'):
         mode += ' · $2 alert'
     return State(title, mode, 'End & mute', ('Unmute mic' if muted else 'Mute mic') if p.source else '',
-                 query)
+                 query, question)
 
 
 class GPControlPanel(A.NSPanel):
@@ -288,8 +293,8 @@ class Controls:
     def update(self, s, visible, disclosure):
         idle = s.primary == 'Start'
         left = 112 if idle else 152
-        if s.query:
-            left += min(340, max(0,visible[2]-400))
+        if s.question or s.query:
+            left += min(420 if s.question else 340, max(0,visible[2]-400))
         right = left + (116 if s.mic else 0)
         width = right + (80 if idle else 114 if s.primary else 0) + 6
         frame = placement(visible, width, self.position)
@@ -299,9 +304,10 @@ class Controls:
         if self.last != (s, disclosure):
             self.last = (s, disclosure)
             self.title.setFrame_(A.NSMakeRect(41,22,max(68,left-44),16))
-            self.title.setStringValue_('Search · '+s.query if s.query else s.title)
-            self.title.setToolTip_(s.query or s.title)
-            self.detail.setStringValue_(s.detail)
+            self.title.setStringValue_(s.question or ('Search · '+s.query if s.query else s.title))
+            self.title.setToolTip_(s.question or s.query or s.title)
+            self.detail.setFrame_(A.NSMakeRect(41,7,max(68,left-44),16))
+            self.detail.setStringValue_(s.detail + (' · Say yes or no' if s.question else ''))
             self.title.setTextColor_(color('FFCA84' if s.title == 'Mic muted' else 'F5F9FF'))
             self.detail.setTextColor_(color('FFACA1' if 'REC' in s.detail or 'alert' in s.detail else 'A9C0D5'))
             tip = 'GlidePilot Settings' if idle else 'GlidePilot session details'

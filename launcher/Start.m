@@ -17,7 +17,7 @@ static BOOL verified(void) {
     if (![url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:nil] || link.boolValue) return NO;
     SecStaticCodeRef code=NULL; SecRequirementRef req=NULL;
     OSStatus rc=SecStaticCodeCreateWithPath((__bridge CFURLRef)url,kSecCSDefaultFlags,&code);
-    if (!rc) rc=SecRequirementCreateWithString(CFSTR("identifier \"local.glidepilot.optic\" and cdhash H\"907dd7903637a3e61ff0a7fa8ea16a668c742a7f\""),0,&req);
+    if (!rc) rc=SecRequirementCreateWithString(CFSTR("identifier \"local.glidepilot.optic\" and cdhash H\"aaeea0a688e31f3f162fa0521f4fc382e80b1ca4\""),0,&req);
     if (!rc) rc=SecStaticCodeCheckValidity(code,kSecCSStrictValidate|kSecCSCheckAllArchitectures,req);
     if (req) CFRelease(req);
     if (code) CFRelease(code);

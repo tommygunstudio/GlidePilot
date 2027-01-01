@@ -714,6 +714,14 @@ class StreamPanel:
                         self.source.demo_layer=None
                         if self.demo and display.display[0]==self.demo.did:
                             self.source.demo_layer=self.demo.publish()
+                    # Live already reads the pending question and accepts one
+                    # spoken answer. Do not put a second window over the target.
+                    if (voice and not search and self.spoken.get() and self.source
+                            and not self.source.mic.muted):
+                        review.voice_only=True
+                        self.action.configure(text=review.question[:142],fg=WARN)
+                        review.shown=time.monotonic()
+                        return
                     panel=ConsentPanel(title,w,'Search once' if search else 'Allow once')
                 except Exception as exc:
                     self.review=None
@@ -768,6 +776,12 @@ class StreamPanel:
     def answer_review(self,approved):
         if self.review is None:return
         review,self.review=self.review,None
+        if getattr(review,'voice_only',False):
+            if self.action['text']==review.question[:142]:
+                self.action.configure(text='')
+            # Only the input transcript may resolve a voice-only question.
+            review.answer(False)
+            return
         if getattr(self,'consent_panel',None) is not None:
             panel,self.consent_panel=self.consent_panel,None
             panel.close()

@@ -27,7 +27,9 @@ TASKS = {
     'control': ('Classify the real consequence of activating this control, using its role, name and local '
                 'context in any language. Distinguish viewing orders from placing one and clearing a '
                 'filter from removing data. Return exactly one of routine (navigation or harmless UI), '
-                'send (transmit a message), pay (purchase, payment, transfer or financial commitment), '
+                'send (transmit a message), pay (checkout, purchase, payment or transfer of funds), '
+                'Opening a review or validation step is routine. Provisioning a metered service '
+                'without a checkout total is commit, not pay. '
                 'delete (destruction, removal or emptying trash), commit (other commitment), unknown. '
                 'For an unclear or unlabeled control return unknown.'),
 }

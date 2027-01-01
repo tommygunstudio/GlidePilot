@@ -233,6 +233,11 @@ def operate(s,index,args,valid,matches,snapshot,cancel):
                 or re.search(r'\bsearch\b',i.name,re.I))
                and not re.search(r'address|url|location|website|password|credential|code|omnibox|smart search field|search (?:the )?web\b',i.name,re.I)
                and attribute(ax,i.el,'AXIdentifier')!='WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD']
+    if (not searching and query.casefold()=='review + create' and len(exact)==2
+            and {i.role for i in exact}=={'AXButton','AXRadioButton'}):
+        from live_permissions import azure_vm_page
+        if azure_vm_page(ax,win):
+            exact=[i for i in exact if i.role=='AXButton']
     if len(exact)!=1 or partial:
         if searching:
             return ('Visible label does not identify one verified search field. No input sent. '

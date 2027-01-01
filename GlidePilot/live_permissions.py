@@ -22,8 +22,8 @@ ANSWER='answer_review'
 EFFECTS=('routine','send','pay','delete','commit')
 TOOLS=('mac_control','mac_keyboard','mac_files','mac_drag')
 REPLY_TOOL=dict(type='function',name=ANSWER,strict=True,
-    description='Answer the one currently displayed approval. Never reconstruct the action. '
-                'Use only for a direct user answer spoken AFTER the local question appeared.',
+    description='Answer the one current approval question. Never reconstruct the action. '
+                'Use only for a direct user answer spoken AFTER the local question was asked.',
     parameters=dict(type='object',additionalProperties=False,required=['allow','reply'],
         properties={'allow':dict(type='boolean'),
                     'reply':dict(type='string',description='The entire new spoken reply, verbatim.')}))
@@ -52,6 +52,9 @@ def configure(session,worker,continuous):
         'and use cmd+shift+delete alone with effect delete. Wait for review. Do not use an unverified '
         'Dock position or skip the system confirmation dialog. Inspect the result before reporting it. '
         ' Declare sending, payment, deletion or other commitment even for unlabeled controls or shortcuts. '
+        'Opening a review or validation step is routine. Creating a metered cloud resource '
+        'is a commit, not a checkout. State the resource and rate if visible. Do not invent a total. '
+        'When GlidePilot withholds input, say so. Never attribute a local check to the website. '
         'For payments supply the exact visible payee in commitment_target and the visible final amount '
         'including currency in commitment_text. Never invent unavailable details. '
         'Use a single separate step for a commitment. Ordinary navigation and editing are routine. '
@@ -226,6 +229,8 @@ class Target:
         return self.effect!='send' and self.control[0]!='file_trash'
 
     def question(self):
+        if self.effect=='provision':
+            return 'Create this Azure virtual machine? Usage charges may apply.'
         if self.bin_action:
             return 'Permanently empty the Bin and delete everything in it?'
         if self.effect=='pay':
@@ -271,7 +276,7 @@ class Target:
         return decide(source,'confirm',effect=self.effect,question=self.question(),reply=words)=='allow'
 
     def detail(self):
-        if self.bin_action or self.effect=='pay':return self.question()
+        if self.bin_action or self.effect in ('pay','provision'):return self.question()
         if self.control[0]=='file_trash':
             return f'Move to Bin ({len(self.control[2])})'+'\n'+self.control[1]
         text=' · '.join(str(x) for x in (self.effect.title(),self.anchor[1],self.control[1],
@@ -282,6 +287,29 @@ class Target:
 def ax_children(value):
     # PyObjC exposes AXChildren as NSArray, a Sequence but not a list.
     return value if isinstance(value,Sequence) and not isinstance(value,(str,bytes,bytearray)) else ()
+
+
+def azure_vm_page(ax,win):
+    """Use the browser document, never a model-provided app name or URL."""
+    from urllib.parse import urlsplit
+    from window_index import attribute
+    document=attribute(ax,win,'AXDocument') if win else None
+    if not document and win:
+        # Safari sometimes exposes the page only through its web area.
+        from safari_window import ax_url, WindowChanged
+        try:urls=set(ax_url(win,lambda el,key:attribute(ax,el,key)))
+        except WindowChanged:return None
+        if len(urls)!=1:return None
+        document=urls.pop()
+    if not document:return None
+    address=str(document.absoluteString() if hasattr(document,'absoluteString') else document)
+    try:url=urlsplit(address)
+    except ValueError:return None
+    if url.scheme!='https' or url.netloc.casefold()!='portal.azure.com':return None
+    title=str(attribute(ax,win,'AXTitle') or '').casefold()
+    if ('create a virtual machine' in title or
+            re.search(r'(?:^|/)create/microsoft\.virtualmachine(?:/|$)',url.fragment,re.I)):
+        return address
 
 
 def target(source,step,declared='routine',control=None,cache=None):
@@ -362,7 +390,22 @@ def target(source,step,declared='routine',control=None,cache=None):
         return value[:100] if isinstance(value,str) and value!=name else ''
     context=(app,describe('AXDescription'),describe('AXHelp'))
 
+    # A review tab and a metered deployment are different steps.
+    # Resolve only the two concrete Azure controls on a VM creation page.
+    vm_step=vm_page=None
+    if (role in ('AXButton','AXRadioButton') and name.casefold() in ('review + create','create')
+            and (kind in ('click','activate_control') or
+                 (kind=='key' and chord in ('enter','space','numpadenter')))):
+        win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
+        vm_page=azure_vm_page(ax,win)
+        if vm_page:
+            if name.casefold()=='review + create':
+                vm_step='review'
+            elif role=='AXButton':
+                vm_step='provision'
+
     def classify_control():
+        if vm_step:return None
         if role not in ('AXButton','AXMenuItem','AXMenuButton','AXPopUpButton','AXSplitGroup',
                         'AXRadioButton','AXUnknown',None):return None
         known=consequence(name)
@@ -405,7 +448,10 @@ def target(source,step,declared='routine',control=None,cache=None):
          ({'cmd','shift','delete'},{'cmd','shift','backspace'})) or
         (role in ('AXMenuItem','AXButton') and kind!='right_click' and
          re.fullmatch(r'empty (?:bin|trash)',name.strip(' .…'),re.I) is not None)))
-    if empty_bin:action='delete'
+    if vm_step and declared in ('routine','pay','commit'):
+        if vm_step=='review':return
+        action='provision'
+    elif empty_bin:action='delete'
     elif action=='pay' or forced=='pay':action='pay'
     elif forced in ('delete','commit') or not action:action=forced
     if not action:return
@@ -415,7 +461,7 @@ def target(source,step,declared='routine',control=None,cache=None):
     value=attribute(ax,field,'AXValue') if field else None
     body=value if isinstance(value,str) else ''
     win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
-    document=attribute(ax,win,'AXDocument')
+    document=vm_page or attribute(ax,win,'AXDocument')
     dest=bound.name if bound else (attribute(ax,win,'AXTitle') or title)
     # A compose window can retain its title while the To field changes.
     # Bind readable recipient fields independently of the button or draft.
@@ -562,7 +608,7 @@ def permit(source,step,current,*,control=None):
             return current()
         if effect.effect=='pay' and not effect.transaction:
             if not current():return False
-            source.review_problem=effect.question()
+            source.review_problem='GlidePilot withheld the action locally. '+effect.question()
             source.report('action',source.review_problem)
             return False
         if not explicit(source,effect,statement):

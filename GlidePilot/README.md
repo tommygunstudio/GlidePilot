@@ -1,8 +1,12 @@
-# GlidePilot Build 119 for macOS
+# GlidePilot Build 120 for macOS
 
 > [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
+
+## Voice approvals in build 120
+
+During a spoken Live session, keep working in the foreground app. GlidePilot asks for decisions by voice and shows the question in its existing controls. Say “Yes” or “No” without reaching for an approval window. On Azure VM creation pages it distinguishes validation, starting a metered VM and paying a fixed checkout total.
 
 ## Smoother Live control in build 119
 
@@ -17,7 +21,7 @@ Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePi
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| A review appears | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
+| GlidePilot asks for approval | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
@@ -27,7 +31,9 @@ Routine navigation and plain text edits generally proceed without a prompt. A cl
 
 With **Spoken responses** on, GlidePilot asks the question aloud. Answer “Yes” to approve the one pending action or “No” to cancel. For example, when asked “Pay USD 25 to Example Store?”, you can just say “Yes”. A payment requires a verified payee, amount and currency. Emptying the Bin permanently deletes everything in it. Read or listen to the whole question before you answer.
 
-The question expires after 30 seconds. GlidePilot checks the target again before acting. If the checkout details have changed, it stops. Separate app and macOS prompts can still require authentication. On-screen approval buttons remain available.
+The question expires after 30 seconds. GlidePilot checks the target again before acting. If the checkout details have changed, it stops. Separate app and macOS prompts can still require authentication. With the mic and spoken responses on, Live shows the action question in the existing controls without a separate “Allow once” window. Quick Command, a muted microphone or disabled spoken responses still have a button fallback. Public search reviews still show the exact query.
+
+On a recognized Azure VM creation page, **Review + create** opens validation directly. **Create** asks once about provisioning and possible usage charges. A checkout payment still needs a verified payee, total and currency.
 
 During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
 
