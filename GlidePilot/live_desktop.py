@@ -6,6 +6,7 @@ from PIL import Image
 from diagnostics import Journal,recorder,classify
 from workspace_control import view_context
 import annotation_image
+import live_confirmation
 import annotations
 import view_guidance
 import guide_cards
@@ -308,7 +309,7 @@ def mac_capabilities(source, selected):
     )
 
 
-def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance=False,goals=False):
+def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance=False,goals=False,direct=False):
     preferences=preference_prompt(custom_instructions)
     live = ("Use live speech, prior conversation and the current screens to understand the user's goal, "
             "including pauses, corrections and references. Track likely targets on screen as the user speaks. "
@@ -343,7 +344,8 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
     if not host.WINDOWS:
         live+=(' For explicit requests to record, use local video-only recording with control enabled. '
                'Distinguish one window from one entire display. Ask which display if ambiguous. Do not record a request to implement recording. '
-               'Explain that the user must confirm in GlidePilot and the clip has no audio. '
+               +('Explain that the clip has no audio. ' if direct else
+                 'Explain that the user must confirm in GlidePilot and the clip has no audio. ')+
                'Do not claim recording until verified. Delegate stop_recording to end just the clip. '
                'Your own logs means GlidePilot’s local files in ~/Library/Logs/GlidePilot/gp-*.jsonl. '
                'These are separate from inaccessible backend service logs. For the active journal use session_log when control is enabled. '
@@ -405,7 +407,8 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
         operator+=(
             ' For explicit recording requests observe first. Use record_window alone on verified front @window '
             'or record_display alone only for an explicit entire screen ("Display N" with exact layout ID). '
-            'Ask if unclear. Require local confirmation. Never switch scope, use the overlay or retry a decline. '
+            +('Ask if unclear. ' if direct else 'Ask if unclear. Require local confirmation. ')+
+            'Never switch scope, use the overlay or retry a decline. '
             'Check recording_status before dependent work. stop_recording saves. Both use Frontmost. '
             'For diagnostics or access use session_log Frontmost (local counters and path), '
             'optionally then observe. Never copy growing journals, operate GlidePilot or infer permission loss '
@@ -424,7 +427,9 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
                 'chat_send (button or Return), direct click on the visible send arrow or key enter. If clearly unsent inspect the latest image. '
                 'For uncertain delivery inspect without resending. ')
         else:
-            operator+=('A conflicting draft can only be replaced via the local approval prompt. Never ask to select all or delete. '
+            operator+=('Leave conflicting drafts alone when direct chat editing is off. ' if direct else
+                       'A conflicting draft can only be replaced via the local approval prompt. ')
+            operator+=('Never ask to select all or delete. '
                    'If focus is unclear or the editor is unlabeled, click once inside the visible message box on Screen. '
                    'Follow that click immediately with paired chat_check and chat_draft, leaving x,y zero to reuse the verified click. '
                    'Use chat_check with the @window reference and exact '
@@ -528,7 +533,9 @@ class DesktopSource:
         self.claude_key=''
         self.research=None
         self.live_reviews=False
+        self.direct_actions=False
         self.pending_review=self.review_action=self.review_resume=self.declaration=None
+        self.confirmation=self.checking_confirmation=self.next_confirmation=None
         self.spend_alert=False
         self.quick=None
         self.use_quick=quick_decisions.enabled()
@@ -633,6 +640,12 @@ class DesktopSource:
             self.mic.close()
             raise
 
+    def enable_mac_live(self):
+        # Stream panel only. Keep search privacy and voice routing enabled.
+        self.live_reviews=True
+        self.direct_actions=bool(self.actions and not self.goals_only and not host.WINDOWS
+                                 and not getattr(self,'one_shot',False))
+
     def session(self):
         if self.goals_only:
             import voice_goals
@@ -670,7 +683,7 @@ class DesktopSource:
             if self.actions:session['delegation']['responses']['instructions']+=preferences
         else:
             session=config(self.actions,selected,self.custom_instructions if suffix is None else '',model_chat=self.model_chat,
-                           guidance=self.guidance,goals=bool(self.voice_goals))
+                           guidance=self.guidance,goals=bool(self.voice_goals),direct=self.direct_actions)
             if suffix is not None:suffix.append(preference_prompt(self.custom_instructions))
         if isinstance(self.did,DesktopMap):
             if self.guidance:
@@ -785,7 +798,7 @@ class DesktopSource:
             from live_permissions import configure
             target=self.claude_options if claude else session.get('delegation',{}).get('responses')
             if target is not None:
-                configure(session,target,not getattr(self,'one_shot',False))
+                configure(session,target,not getattr(self,'one_shot',False),direct=self.direct_actions)
         if not host.WINDOWS and not getattr(self,'one_shot',False):
             from live_permissions import END_TOOL
             target=self.claude_options if claude else session.get('delegation',{}).get('responses')
@@ -861,6 +874,7 @@ class DesktopSource:
                 self.resume_crop=(now,self.view.crop,self.view.keyboard)
                 self.log('speech.continued',generation=self.generation)
             self.input_turn+=1
+            self.confirmation=None
             if (self.generation or self.pending) and not self.cancel.is_set():
                 self.cancel.set()
                 self.cancel_reason='speech_changed'
@@ -1163,7 +1177,7 @@ class DesktopSource:
         if chat and kind=='magnify':
             basis+=' Current conversation near the composer. Inspect newest visible replies. Observe for the whole thread.'
         if not host.WINDOWS and outcome=='blocked' and 'verified editable field' in result:
-            basis+=' For a custom editor, inspect this view for a visible caret or prompt. If focused, use visual_type alone at that location. Never use this for secure fields.'
+            basis+=' For a custom or remote editor, inspect the refreshed view. If a visible caret or prompt confirms the intended empty field and no text was sent, continue with visual_type alone there. Read the result back before advancing. Never use this for secure fields or credentials.'
         if getattr(self.driver,'platform',None)=='windows':
             from dataclasses import replace
             from winpilot.targets import describe
@@ -1595,9 +1609,7 @@ class DesktopSource:
         p=await asyncio.to_thread(take_answer,self,raw)
         if not current():return
         if not p:
-            retry=self.pending_review and getattr(self.pending_review.review,'clarified',False)
-            note=('Awaiting explicit spoken confirmation. Do not retry. Nothing ran.' if retry else
-                  'No approval. Nothing ran. The prompt has closed. Do not ask for a click.')
+            note='No approval. Nothing ran. The prompt has closed. Do not ask for a click.'
             self.return_tool(c,item['call_id'],seq,'blocked',note,private=True)
             return
         if p.review.kind=='public_search' and self.research.enabled:
@@ -1816,6 +1828,8 @@ class DesktopSource:
         else:
             kind=args['kind']
             self.log('action.plan',seq=seq,kind=kind,generation=gen)
+            if kind not in ('observe','magnify','inspect_controls','click','activate_control','sequence','type','keyboard'):
+                self.confirmation=None
             if self.goal:
                 import thread_review
                 self.goal.begin(self.input_turn)
@@ -2060,6 +2074,8 @@ class DesktopSource:
                                  and kind not in ('chat_check','chat_send','chat_prepare','chat_draft','stop_recording'))
                         self.declaration=statement
                         self.review_resume=approved
+                        track=self.live_reviews and kind not in ('observe','magnify','inspect_controls')
+                        if track:live_confirmation.prepare(self,args)
                         self.dispatch_field=None
                         self.dispatch_window=None
                         dispatched_turn=self.input_turn
@@ -2072,16 +2088,26 @@ class DesktopSource:
                                 deadline=min(c.deadline,approved_until) if approved_until else c.deadline
                                 result=await asyncio.to_thread(self.controls.run,args,cancel,deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
+                            if track and not uncertain:live_confirmation.delivered(self,result,current)
                             if ticket:
                                 skipped = isinstance(result,visual.NotDispatched)
+                                attempted=args
+                                if isinstance(result,visual.DispatchPrefix):
+                                    # Reserve everything in flight, then narrow to the inputs
+                                    # actually attempted. Never consume an older receipt for
+                                    # a withheld step, even when a preceding click succeeded.
+                                    attempted=goal_context.dispatch_prefix(args,result.attempted)
+                                    ticket=self.goal.narrow(ticket,attempted)
+                                    uncertain=not result.focus_only
                                 if replacing and not skipped:
-                                    for old in replacing:self.goal.supersede(old,args)
-                                if skipped or (current() and not uncertain):
+                                    for old in replacing:self.goal.supersede(old,attempted)
+                                if ticket and (skipped or (current() and not uncertain)):
                                     self.goal.retire(ticket)
-                                elif dispatched_turn!=self.input_turn:
-                                    self.goal.interrupted_result(ticket,args,self.dispatch_field,self.dispatch_window)
+                                elif ticket and (dispatched_turn!=self.input_turn or isinstance(result,visual.DispatchPrefix)):
+                                    self.goal.interrupted_result(ticket,attempted,self.dispatch_field,self.dispatch_window)
                         finally:
                             self.review_resume=self.declaration=None
+                            self.checking_confirmation=self.next_confirmation=None
                             self.live_review=False
                     if not host.WINDOWS and 'No action authorized.' in result and self.visual:
                         if not self.actions:

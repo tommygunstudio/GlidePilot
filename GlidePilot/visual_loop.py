@@ -220,6 +220,15 @@ def snapshot(source, args, generation, previous=None, *, focus_window=False, sho
                 scope=source.did,layers=annotation_image.layers)
 
 
+class DispatchPrefix(str):
+    """A group stopped. Only its first attempted steps could have sent input."""
+    def __new__(cls, message, attempted, *, focus_only=False):
+        result=super().__new__(cls,message)
+        result.attempted=attempted
+        result.focus_only=focus_only
+        return result
+
+
 class NotDispatched(str):
     """Positive evidence that a preflight check rejected input before dispatch."""
 

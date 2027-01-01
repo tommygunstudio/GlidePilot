@@ -201,13 +201,30 @@ def run(controls, args, cancel, deadline, valid):
     last = ''
     def active():
         return s.generation == gen and valid()
-    def partial(reason):
+    def cancelled():
+        # Cancellation at a group boundary leaves the tail untouched.
+        if done:return visual.DispatchPrefix('Cancelled.',done)
+        return visual.NotDispatched('Cancelled.')
+    def partial(reason, *, after=False):
         prefix = f'Stopped. {done}/{total} steps completed. Step {done+1}: {reason} '
         if done and all(a['kind'] in ('scroll','point','focus_window',*LOOK) for a,_ in groups):
             return prefix+'No edits or submissions. Inspect the refreshed view and continue from there.'
-        if done == 0 and isinstance(reason, visual.NotDispatched):
-            return visual.NotDispatched(prefix+'No input sent. Check the refreshed view and continue.')
-        return prefix+'Partial effects possible. Inspect the result before continuing.'
+        if isinstance(reason,visual.NotDispatched):
+            if not done:
+                return visual.NotDispatched(prefix+'No input sent. Check the refreshed view and continue.')
+            # A successfully delivered focus click followed by a keyboard
+            # preflight failure has the same effect as a standalone click.
+            focus_only=done==1 and groups[0][0]['kind']=='click' and kind=='keyboard'
+            note=('Inspect the focused field.' if focus_only else
+                  'Partial effects possible. Inspect the completed steps.')
+            return visual.DispatchPrefix(prefix+'No input sent for this or later steps. '+note,
+                                         done,focus_only=focus_only)
+        if isinstance(reason,visual.DispatchPrefix):
+            return visual.DispatchPrefix(prefix+'Inspect the result before continuing.',done+reason.attempted)
+        # A thrown error may have occurred after dispatch. Keep that entire
+        # group protected, but no following group could have run.
+        return visual.DispatchPrefix(prefix+'Partial effects possible. Inspect the result before continuing.',
+                                     done if after else done+count)
     if not s.visual or not s.driver.input_allowed() or getattr(s.driver,'target_only',False):
         return 'No action authorized.'
     # Reject missing coordinate evidence before a leading focus can change anything.
@@ -217,18 +234,21 @@ def run(controls, args, cancel, deadline, valid):
                 return 'No recent display frame. Observe first, then group visible inputs.'
     for ix,(step,count) in enumerate(groups):
         if not active():
-            return 'Cancelled.'
+            return cancelled()
         kind = step['kind']
-        if scrolling and kind=='scroll' and ix>first_scroll:
-            # Wheel events move the very pixels used for targeting. Refresh
-            # only a read-only batch and keep the original window binding.
-            original = target(s,view,step)
-            if cancel.wait(.10) or not active():
-                return 'Cancelled.'
+        if scrolling and kind=='scroll':
+            # A page may animate before the first wheel as well as between
+            # wheels. Refresh only read-only batches within the original window.
+            repeated = ix>first_scroll
+            # A floating panel is itself the visible scroll target. Bind to
+            # the topmost hit, never to the document underneath it.
+            original = target(s,view,step,layers=True)
+            if (repeated and cancel.wait(.10)) or not active():
+                return cancelled()
             fresh = visual.snapshot(s,step,gen,view)
-            if not original or target(s,fresh,step)!=original or fresh.keyboard!=scroll_focus:
+            if not original or target(s,fresh,step,layers=True)!=original or fresh.keyboard!=scroll_focus:
                 return partial('The scroll window changed.')
-            if step==groups[ix-1][0] and visual.same_view(view,fresh):
+            if repeated and step==groups[ix-1][0] and visual.same_view(view,fresh):
                 return partial('No further scroll progress.')
             view = s.view = fresh
         start = time.monotonic()
@@ -256,7 +276,7 @@ def run(controls, args, cancel, deadline, valid):
         elif kind == 'keyboard' and ix and not anchor:
             return partial(visual.NotDispatched('No verified keyboard destination.'))
         if not active():
-            return 'Cancelled.'
+            return cancelled()
         guard = active
         if kind == 'keyboard' and position and any(k['kind']=='type' for k in step['steps']):
             if visual.focus(s.driver)!=anchor:
@@ -264,7 +284,7 @@ def run(controls, args, cancel, deadline, valid):
             field = clicked_field(s,anchor[0],position,
                                   lambda:active() and visual.focus(s.driver)==anchor,cancel)
             if field is None:
-                return partial(visual.NotDispatched('Click did not focus a verified editable field at this point.'))
+                return partial(visual.NotDispatched('Click did not focus a verified editable field at this point. No text sent.'))
             def guard():
                 return active() and editable(s.driver,anchor[0]) == field
         try:
@@ -280,20 +300,20 @@ def run(controls, args, cancel, deadline, valid):
         done += count
         last = result
         if not active():
-            return 'Cancelled.'
+            return cancelled()
         if kind == 'open_app' and ix+1 < len(groups):
             if outcome != 'app_active':
-                return partial('App has no verified front window.')
+                return partial('App has no verified front window.',after=True)
             anchor = anchor_for(controls,step['app'])
             if not anchor:
-                return partial('New window is missing or ambiguous.')
+                return partial('New window is missing or ambiguous.',after=True)
         if kind in FOCUS and anchor and visual.focus(s.driver) != anchor:
-            return partial('Window focus changed.')
+            return partial('Window focus changed.',after=True)
         if (kind in CLICK and ix+1 < len(groups) and
                 (host.WINDOWS or groups[ix+1][0]['kind'] not in LOOK)):
             # Give the app a chance to apply the click and expose its focused field.
             if cancel.wait(.065) or not active():
-                return 'Cancelled.'
+                return cancelled()
         if kind == 'keyboard':
             anchor = None
     if len(groups)==2 and groups[0][0]['kind'] in WITH_LOOK and groups[-1][0]['kind'] in LOOK:

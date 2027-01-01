@@ -550,6 +550,13 @@ class Call:
         # on this same event loop. Coaching and Quick Command keep their audio.
         s = self.source
         if getattr(s,'one_shot',False):return False
+        # The voice model must be audible while asking a remaining privacy
+        # question. Only open this path for a visible, current, unanswered review.
+        pending=getattr(s,'pending_review',None)
+        if (pending and getattr(pending,'announced',False) and pending.turn==s.input_turn
+                and pending.answer_turn is None and time.monotonic()<pending.until
+                and pending.review.voice and pending.review.shown and not pending.review.done.is_set()):
+            return False
         research = getattr(s,'research',None)
         worker = self.claude
         if worker and worker.task and worker.active is not None and worker.active==s.input_turn:
@@ -662,7 +669,9 @@ class Call:
             raise
         self.log('peer.end',closed=self.closed,ready=self.ready,state='failed' if self.error else 'closed')
         if self.voice_end:
-            self.log('session.verified',closed=self.closed)
+            # Local shutdown was verified above. Remote acknowledgement
+            # is independent and may arrive after the close deadline.
+            self.log('session.verified',closed=True,remote_ack=self.closed)
             self.report('shutdown',True)
 
     async def run(self,key,offer=exchange):

@@ -2,42 +2,48 @@
 
 **Learn a Mac app by voice, or ask GlidePilot to operate it for you.** GlidePilot is an experimental accessibility app for Apple Silicon Macs. It opens muted. You decide when to share and whether to give it control.
 
-**[Download GlidePilot Build 118 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
+**[Download GlidePilot Build 123 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/GlidePilot-123-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
 
-[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
+[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-123) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## Spoken approvals in build 118
+## Direct control in Mac build 123
 
-In build 118 you can approve Live actions by voice, including payments and permanent deletion. Listen for the question and name the exact action and target.
+With **Control my Mac** on, a clear spoken request can carry through the entire task. GlidePilot no longer adds an approval window or a 30-second wait to each action. This applies to OpenAI and Claude. **The model can send messages, spend money, start billable resources, record a window or display, and delete files without asking again.** Speech recognition and model mistakes can have real consequences. Leave control off for view-only guidance.
+
+For example, when you ask GlidePilot to create a VM, it can inspect the configuration and pricing, proceed through validation and start deployment. It should ask about a missing choice or unmet budget and verify the result. A deployment that has started can still fail.
+
+macOS permissions, app authentication, public search privacy checks, Quick Command and separate MCP permissions remain in place. Say “Stop” to interrupt a task or “End and mute” to disconnect.
+
+## Remote typing and recovery in build 121
+
+When a click reaches a remote window but macOS cannot identify a text field, GlidePilot can check the caret and enter the text without replaying the click. It withholds Return and checks the visible result. If typing may already have started, it protects against repeating it. Credentials still require direct entry.
+
+Claude can use up to 12 additional successful screen observations or zooms after input during a mixed task. The action limit and time limit stay the same. A task that reaches the limit shows the reason. The shutdown log distinguishes local closure from a server acknowledgement.
+
+## Smoother Live control in build 119
+
+GlidePilot recognizes native tabs, window buttons and common navigation controls without a second model call. It can open a context menu on the Dock or an unlabelled canvas and refreshes the view before the first scroll in a read-only sequence. If the window or focus changes, scrolling stops.
+
+## Live conversation
 
 Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePilot can reuse the answer or look up the same public topic again. The action model considers your request, recent conversation and screen before choosing whether to search.
 
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| A review appears | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
+| You request an action with control on | GlidePilot can act immediately. Specify the target and any limits in your request. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
-Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails.
+For Finder cleanup, GlidePilot checks selected file references and can group up to 12 items. It verifies each item before moving it to the Bin. Emptying the Bin permanently deletes its contents.
 
-### Spoken confirmations in continuous Live
-
-With **Spoken responses** on, GlidePilot asks for approval aloud. Wait for the question before replying. You can say “Yes” for the exact listed files, a draft send or a public query. For other commitments, name the action and target. The on-screen buttons remain optional.
-
-- **Empty the Bin** permanently deletes everything in it. To confirm that exact request in English, say “Confirm empty the Bin.” A plain “Yes” leaves the Bin alone.
-- **Payment** requires the recipient, amount and currency. For example, “Pay 25 US dollars to Example Store.” A separate text check gets the spoken reply and payee without the expected price. GlidePilot compares the returned price with the accessible checkout details on your Mac. It stops if those details are missing, ambiguous or changed.
-- **Record a window or display** or **replace an unsent draft** by naming the recording target or the conversation in your reply.
-
-Each answer applies to one pending action for up to 30 seconds. The action model receives the pending question with the reply. A brief “Yes” to a request requiring more detail can trigger one reminder within that same limit. GlidePilot checks the target again before acting. A separate app or macOS can still ask for confirmation or authentication.
-
-During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
+Public search can still show the exact query for a privacy decision before it leaves your Mac. Quick Command keeps its own review panel because its microphone closes after your request. These reviews may use separate text-only OpenAI checks that add cost and latency.
 
 GlidePilot can misjudge who you’re speaking to. Silence does not mute the microphone. Mute it for private conversations and switch off **Settings → Action AI → Public web search** before discussing sensitive material.
 
 **Costs and privacy.** Public web search is on by default. Each lookup can use up to two searches through Claude in mixed mode or OpenAI Terra in OpenAI-only mode. Searches cost about US$0.01 each plus tokens. AI speech check is off by default. Enabling it lets OpenAI transcribe up to 12 seconds of already shared audio again for a software question, at an estimated US$0.0045 per minute of audio. Both settings are under **Action AI**. Keep personal information out of web queries.
 
-[Voice search guide](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Search settings and limits](GlidePilot/README.md#public-questions-in-build-118) · [Full release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118)
+[Voice search guide](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Search settings and limits](GlidePilot/README.md#public-questions-in-build-118) · [Full release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-123)
 
 ## Try Quick Command
 
@@ -112,24 +118,24 @@ Ask GlidePilot to [read a thread](GlidePilot/README.md#long-thread-reviews) with
 
 ## Download the Mac app
 
-Build 118 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
+Build 123 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-123) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/SHA256SUMS.txt)
 
-1. Download **[GlidePilot-118-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip)**.
+1. Download **[GlidePilot-123-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/GlidePilot-123-Apple-Silicon.zip)**.
 2. Finish active work, disconnect MCP clients and quit any previous version. Unzip the archive and move the entire **GlidePilot** folder to Applications. Keep both apps together. Open **GlidePilot.app**. Look for the paper plane in the menu bar. The app is signed locally and has no Apple notarization. If macOS blocks the launch, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only proceed if you trust the download.
 3. For Live sessions, enter your OpenAI API key in **Settings**. Add an Anthropic key only for mixed mode. Choose **Save to Keychain** for each key you want to keep. See the [Keychain guide](launcher/Keychain.md).
 4. Choose a microphone. Grant microphone and screen recording access for sharing. View-only sharing works without full control or Accessibility. Mac control needs additional permission. macOS may request fresh permissions or Keychain approval after updating. Start with a blank document and keep **End & mute** within reach.
 
-To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
+To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
 
 ```sh
 grep 'Apple-Silicon.zip$' SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
+The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-123/GlidePilot-123-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 118`.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 123`.
 
 ```sh
 python3.12 -c 'import tkinter'

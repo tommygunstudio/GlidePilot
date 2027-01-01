@@ -703,7 +703,7 @@ class StreamPanel:
             voice=not getattr(self,'command',False) and getattr(review,'voice',False)
             title='Search this exact query?' if search else 'Allow this action once?'
             if voice:
-                title+=' Confirm by name or cancel.' if review.specific else ' Say yes or no.'
+                title+=' Say yes or no.'
             if not host.WINDOWS:
                 # A normal Tk button can switch the front app and invalidate
                 # the exact control and screenshot the user is approving.
@@ -714,6 +714,14 @@ class StreamPanel:
                         self.source.demo_layer=None
                         if self.demo and display.display[0]==self.demo.did:
                             self.source.demo_layer=self.demo.publish()
+                    # Live already reads the pending question and accepts one
+                    # spoken answer. Do not put a second window over the target.
+                    if (voice and not search and self.spoken.get() and self.source
+                            and not self.source.mic.muted):
+                        review.voice_only=True
+                        self.action.configure(text=review.question[:142],fg=WARN)
+                        review.shown=time.monotonic()
+                        return
                     panel=ConsentPanel(title,w,'Search once' if search else 'Allow once')
                 except Exception as exc:
                     self.review=None
@@ -768,6 +776,12 @@ class StreamPanel:
     def answer_review(self,approved):
         if self.review is None:return
         review,self.review=self.review,None
+        if getattr(review,'voice_only',False):
+            if self.action['text']==review.question[:142]:
+                self.action.configure(text='')
+            # Only the input transcript may resolve a voice-only question.
+            review.answer(False)
+            return
         if getattr(self,'consent_panel',None) is not None:
             panel,self.consent_panel=self.consent_panel,None
             panel.close()
@@ -947,7 +961,7 @@ class StreamPanel:
             self.start_btn.effect(text='Start sharing · '+mode)
             self.session_menu.entryconfigure(0,label='Start Sharing · '+mode)
         if self.actions.get():
-            hint=('Model can replace and send chats directly.' if not host.WINDOWS and self.model_chat.get()
+            hint=('Live can send, spend or delete without asking again.' if not host.WINDOWS
                   else 'Nearby speech can control apps without prompts.')
         elif host.WINDOWS: hint='Ask about your screen. Desktop control is off.'
         else:
@@ -1249,17 +1263,25 @@ class StreamPanel:
         from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
         return AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)!=3
 
-    def ask_mic(self):
+    def ask_mic(self,*,starting=False):
         if host.WINDOWS:
             if not self.stop:os.startfile('ms-settings:privacy-microphone')
             return
         if self.stop: return
         from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
+        events=self.events
+        authorized=threading.Event()
+        def resolved(ok):
+            if ok:authorized.set()
+            events.put(('mic_grant',bool(ok)))
         if AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)==0:
-            events=self.events
-            AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio,lambda ok:events.put(('mic_grant',bool(ok))))
+            AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio,resolved)
         else:
-            self.events.put(('mic_grant',not self.permission_needed()))
+            resolved(not self.permission_needed())
+        # A grant made by the separate permissions helper can take one
+        # asynchronous refresh to reach this process. Only continue this
+        # same Start, never schedule a paid session from a late callback.
+        return starting and authorized.wait(.20) and not self.permission_needed()
 
     def start(self,test,*,local=False,goals_only=False,command=False):
         if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
@@ -1334,10 +1356,9 @@ class StreamPanel:
                     q.CGRequestScreenCaptureAccess()
                     return
                 status=AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)
-                if status!=3:
+                if status!=3 and not (status==0 and self.ask_mic(starting=True)):
                     reject('microphone')
                     self.notice_text('Allow microphone access, then start sharing again.',True)
-                    if status==0: self.ask_mic()
                     return
         if host.WINDOWS and not (test or local):
             from winpilot.native import protect_window
@@ -1375,7 +1396,7 @@ class StreamPanel:
                 self.source.goals_only=goals_only
                 if not (host.WINDOWS or goals_only or local):
                     import public_lookup, search_speech
-                    self.source.live_reviews=True
+                    self.source.enable_mac_live()
                     self.source.research=public_lookup.Research(
                         not local_flags.enabled(public_lookup.DISABLED),
                         speech_check=local_flags.enabled(search_speech.OPT_IN))

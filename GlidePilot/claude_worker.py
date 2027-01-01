@@ -262,6 +262,7 @@ class ClaudeWorker:
         self.active_end = None
         self.passive_seconds = 0.
         self.decisions = 0
+        self.inspections = 0
 
     def notice(self, event):
         kind = event['type']
@@ -294,6 +295,8 @@ class ClaudeWorker:
         if (self.turn is not None and self.turn == self.claimed and self.notified_turn != self.turn
                 and not self.task and not self.call.stop.is_set() and not self.call.closed):
             self.notified_turn = self.turn
+            if self.dispatched and self.source.goal and self.source.goal.blocked:
+                self.call.report('blocked','Task paused. No retry is running.')
             self.append(owner, 'thinking', 'Request already handled. No new action or retry is running. '
                         'Use the last outcome. Do not promise work or delegate again without new speech.')
 
@@ -567,6 +570,10 @@ class ClaudeWorker:
                 if s.goal.signal in ('stop','mute'):
                     self.objective = ''
                     self.refinements.clear()
+                elif self.answering_goal():
+                    # An answer is evidence for the pending review only. It
+                    # must not replace the goal with a one-word instruction.
+                    pass
                 elif s.goal.signal=='followup' and self.objective:
                     # Keep the original instruction intact. A complaint or
                     # qualifier belongs with it, but never rewrites it.
@@ -580,7 +587,7 @@ class ClaudeWorker:
                 self.budget_turn = self.turn
                 self.active_end = min(c.deadline,asyncio.get_running_loop().time()+SECONDS)
                 self.passive_seconds = 0.
-                self.decisions = 0
+                self.decisions = self.inspections = 0
             async with asyncio.timeout_at(self.active_end) as timer:
                 result = await self.conversation(gen, owner, timer)
             if result is None and self.current(gen):
@@ -691,6 +698,12 @@ class ClaudeWorker:
         self.call.log('download.observed',generation=gen,duration_ms=int(credit*1000))
         return output
 
+    def answering_goal(self):
+        s=self.source
+        return bool(self.objective and s.goal and s.live_reviews and
+                    (s.goal.blocked or (s.pending_review and s.pending_review.answer_turn==s.input_turn))
+                    and plain(self.request)=='yes')
+
     async def conversation(self, gen, owner, timer=None):
         s, c = self.source, self.call
         initial = await self.opening_view(gen)
@@ -707,7 +720,8 @@ class ClaudeWorker:
             context['last_public_lookup_untrusted'] = [s.research.topic.saved,s.research.cite().text]
         if s.goal and s.research and s.research.draft_context(s.input_turn):
             context['unsent_draft_facts_untrusted'] = s.research.draft_context(s.input_turn)
-        if s.goal and self.objective and s.goal.signal in ('followup','reaffirm','question','clarify'):
+        if s.goal and self.objective and (self.answering_goal() or
+                s.goal.signal in ('followup','reaffirm','question','clarify')):
             context['active_goal_untrusted'] = self.objective
             earlier = [p for p in self.refinements if p != self.request[-240:]]
             if earlier:
@@ -719,6 +733,7 @@ class ClaudeWorker:
         seen = set()
         corrected = False
         observed_only = True
+        clarified_metering = False
         async with client(self.key) as api:
             if self.check_only:
                 # A previous call may already have posted input. Give Claude
@@ -734,9 +749,9 @@ class ClaudeWorker:
             normal_end = timer.when() if timer else float('inf')
             extended = False
             for step in range(self.decisions,max(STEPS, READ_STEPS)):
-                # Never grant extra steps to a mixed task. The time extension
-                # is also read-only, even when the model took <24 decisions.
-                if step>=STEPS and not extended:
+                # A bounded number of successful screen checks after input
+                # have their own budget. Neither actions nor time are extended.
+                if step-self.inspections>=STEPS and not extended:
                     break
                 if not self.current(gen) or s.cancel.is_set():
                     raise asyncio.CancelledError
@@ -833,6 +848,29 @@ class ClaudeWorker:
                 steps = use['input'].get('actions', [use['input']])
                 pure = (use['name']=='mac_control' and isinstance(steps,list) and len(steps)==1
                         and isinstance(steps[0],dict) and thread_review.allowed(steps[0]))
+                # A task_blocked response terminates the tool loop. Give the
+                # model one chance to distinguish a metered resource from an
+                # unknown checkout total before it yields an unfinished goal.
+                if (not clarified_metering and observed_only and not extended and s.actions
+                        and s.live_reviews and s.goal and not s.first_input and not s.pending_review
+                        and not s.goal.unresolved and not s.goal.ambiguous and not c.needs_check()
+                        and s.goal.signal not in ('question','stop','mute','clarify')
+                        and use['name']=='mac_control' and isinstance(steps,list) and len(steps)==1
+                        and isinstance(steps[0],dict) and steps[0].get('kind')=='task_blocked'):
+                    from live_permissions import on_vm_form
+                    if await asyncio.to_thread(on_vm_form,s):
+                        clarified_metering=True
+                        messages.extend([assistant,dict(role='user',content=[dict(type='tool_result',
+                            tool_use_id=use['id'], is_error=True,
+                            content='No input ran. Recheck the request and the visible Azure VM form. '
+                                    'Inspect pricing if needed. Usage billing has no fixed checkout total. '
+                                    'If creation was requested and only consent is missing, propose Create '
+                                    +('alone. Proceed on the clear request without another approval. '
+                                      if s.direct_actions else
+                                      'alone with effect commit for one local spoken review. You still need authorization. ')+
+                                    'Respect refusals, price limits and missing choices. '
+                                    'For any actual blocker, return task_blocked with the specific issue.')])])
+                        continue
                 if extended and not pure:
                     if step>=STEPS or asyncio.get_running_loop().time()>=normal_end:
                         raise Failure('Only reading was extended. No other action ran.')
@@ -851,6 +889,11 @@ class ClaudeWorker:
                     normal_end = self.active_end
                 else:
                     output = await self.tool(gen, use['name'], use['input'])
+                if (not extended and s.first_input and self.inspections<min(12,STEPS//2)
+                        and use['name']=='mac_control' and isinstance(steps,list) and len(steps)==1
+                        and isinstance(steps[0],dict) and steps[0].get('kind') in ('observe','magnify')
+                        and json.loads(output[0]['text']).get('status')=='observed'):
+                    self.inspections+=1
                 if use['name']=='ignore_turn' and json.loads(output[0]['text'])['status']=='ignored':
                     return None
                 if use['name']=='end_live' and c.stop.is_set():
@@ -882,6 +925,7 @@ class ClaudeWorker:
             c.log('delegation.review',generation=gen,reason='step_limit')
             if not self.current(gen) or s.cancel.is_set():
                 raise asyncio.CancelledError
+            c.report('blocked','Task limit reached. Checking the last result only.')
             fresh = await self.observe(gen, review=True)
             if not any(b['type']=='image' for b in fresh) or c.needs_check():
                 raise Failure('Step limit reached. Check the last action before continuing.')

@@ -51,7 +51,7 @@ attempt delivered input_chars output_chars speech_changes tool_calls errors bloc
 reviews approved cancelled duplicate last_input_ms duration_ms delay_ms no_tools
 response_items response_calls had_speech active_turn has_key attempted remaining_ms
 source_ready matched listening'''.split())
-COUNTERS.update({'detail','size_bytes'})
+COUNTERS.update({'detail','size_bytes','remote_ack'})
 TAGS.update({'unsupported','visual','magnify','task_blocked','stop_task','file_wait_download','download_pending','download_missing'})
 COUNTERS.add('audio_code')
 SOURCES.update({'command_shortcut','quick_voice'})
@@ -92,7 +92,8 @@ TAGS.update({'send_button','return_key','existing_echo','no_button','model_edit'
 COUNTERS.update({'unique_button','existing_echo'})
 TAGS.update({'distinct','reverified','record_display'})
 COUNTERS.update({'unchanged','prefix_seen','caret_end','range_match'})
-EVENTS.add('review.check')
+EVENTS.update({'review.check','review.continued'})
+TAGS.update({'live_action','public_search','commit','delete','answer_review'})
 TAGS.update({'control','send','reply','confirm','payment'})
 EVENTS.update({'review.checkpoint','review.recheck','draft.recovery','goal.checkpoint'})
 TAGS.update({'mac_keyboard','keyboard','local','navigate','scroll_run'})
