@@ -1,8 +1,14 @@
-# GlidePilot Build 118 for macOS
+# GlidePilot Build 119 for macOS
 
 > [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
+
+## Smoother Live control in build 119
+
+GlidePilot recognizes native tabs, window buttons and common navigation controls without a second model call. It can open a context menu on the Dock or an unlabelled canvas and refreshes the view before the first scroll in a read-only sequence. If the window or focus changes, scrolling stops.
+
+A simple “Yes” works for a pending question that allows it. Payments still require the payee, amount and currency. GlidePilot now reads native macOS lists of checkout details and draft recipients and rechecks the target before acting.
 
 ## What changed in build 118
 

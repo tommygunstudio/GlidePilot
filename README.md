@@ -6,6 +6,12 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
+## Smoother Live control in build 119
+
+GlidePilot recognizes native tabs, window buttons and common navigation controls without a second model call. It can open a context menu on the Dock or an unlabelled canvas and refreshes the view before the first scroll in a read-only sequence. If the window or focus changes, scrolling stops.
+
+A simple “Yes” works for a pending question that allows it. Payments still require the payee, amount and currency. GlidePilot now reads native macOS lists of checkout details and draft recipients and rechecks the target before acting.
+
 ## Spoken approvals in build 118
 
 In build 118 you can approve Live actions by voice, including payments and permanent deletion. Listen for the question and name the exact action and target.
