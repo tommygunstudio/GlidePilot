@@ -6,6 +6,7 @@ from PIL import Image
 from diagnostics import Journal,recorder,classify
 from workspace_control import view_context
 import annotation_image
+import live_confirmation
 import annotations
 import view_guidance
 import guide_cards
@@ -529,6 +530,7 @@ class DesktopSource:
         self.research=None
         self.live_reviews=False
         self.pending_review=self.review_action=self.review_resume=self.declaration=None
+        self.confirmation=self.checking_confirmation=self.next_confirmation=None
         self.spend_alert=False
         self.quick=None
         self.use_quick=quick_decisions.enabled()
@@ -861,6 +863,7 @@ class DesktopSource:
                 self.resume_crop=(now,self.view.crop,self.view.keyboard)
                 self.log('speech.continued',generation=self.generation)
             self.input_turn+=1
+            self.confirmation=None
             if (self.generation or self.pending) and not self.cancel.is_set():
                 self.cancel.set()
                 self.cancel_reason='speech_changed'
@@ -1814,6 +1817,8 @@ class DesktopSource:
         else:
             kind=args['kind']
             self.log('action.plan',seq=seq,kind=kind,generation=gen)
+            if kind not in ('observe','magnify','inspect_controls','click','activate_control','sequence','type','keyboard'):
+                self.confirmation=None
             if self.goal:
                 import thread_review
                 self.goal.begin(self.input_turn)
@@ -2058,6 +2063,8 @@ class DesktopSource:
                                  and kind not in ('chat_check','chat_send','chat_prepare','chat_draft','stop_recording'))
                         self.declaration=statement
                         self.review_resume=approved
+                        track=self.live_reviews and kind not in ('observe','magnify','inspect_controls')
+                        if track:live_confirmation.prepare(self,args)
                         self.dispatch_field=None
                         self.dispatch_window=None
                         dispatched_turn=self.input_turn
@@ -2070,6 +2077,7 @@ class DesktopSource:
                                 deadline=min(c.deadline,approved_until) if approved_until else c.deadline
                                 result=await asyncio.to_thread(self.controls.run,args,cancel,deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
+                            if track and not uncertain:live_confirmation.delivered(self,result,current)
                             if ticket:
                                 skipped = isinstance(result,visual.NotDispatched)
                                 attempted=args
@@ -2088,6 +2096,7 @@ class DesktopSource:
                                     self.goal.interrupted_result(ticket,attempted,self.dispatch_field,self.dispatch_window)
                         finally:
                             self.review_resume=self.declaration=None
+                            self.checking_confirmation=self.next_confirmation=None
                             self.live_review=False
                     if not host.WINDOWS and 'No action authorized.' in result and self.visual:
                         if not self.actions:

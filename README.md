@@ -37,6 +37,8 @@ Routine navigation and plain text edits generally proceed without a prompt. A cl
 
 ### Spoken confirmations in continuous Live
 
+In continuous Mac Live, one spoken approval can carry through a matching confirmation dialog for a named deletion, shutdown or restart. GlidePilot checks the app, window, document and named target again at each step. For Azure resource groups it checks the subscription and group in the portal address. A VM approval never covers its resource group. A changed or unclear target, a repeated step, an uncertain result, a new spoken turn or more than 60 seconds ends that approval. Payments and sends keep their existing checks.
+
 With **Spoken responses** on, GlidePilot asks the question aloud. Answer “Yes” to approve the one pending action or “No” to cancel. For example, when asked “Pay USD 25 to Example Store?”, you can just say “Yes”. A payment requires a verified payee, amount and currency. Emptying the Bin permanently deletes everything in it. Read or listen to the whole question before you answer.
 
 The question expires after 30 seconds. GlidePilot checks the target again before acting. If the checkout details have changed, it stops. Separate app and macOS prompts can still require authentication. With the mic and spoken responses on, Live shows the action question in the existing controls without a separate “Allow once” window. Quick Command, a muted microphone or disabled spoken responses still have a button fallback. Public search reviews still show the exact query.
