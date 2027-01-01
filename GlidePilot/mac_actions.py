@@ -295,8 +295,24 @@ class Controls:
             def active():
                 return (s.actions and not s.closed and not cancel.is_set() and not s.stop.is_set()
                         and time.monotonic()<deadline and guard())
+            if (not host.WINDOWS and args.get('kind')=='key'
+                    and key_name(args['text']) in ('cmd+delete','cmd+backspace','delete+cmd','backspace+cmd')
+                    and d.foreground()[1]=='Finder'):
+                # Convert this reversible shortcut to references *before*
+                # consent. A spoken answer can resume only those references.
+                from file_service import Issue
+                try:
+                    if (not active() or not s.view or s.view.generation!=s.generation
+                            or s.view.keyboard!=visual.focus(d) or not d.input_allowed()):
+                        return visual.NotDispatched('Focus changed. Inspect Finder again.')
+                    selected=self.files.selected_trash()
+                except (Issue,OSError,ValueError,TypeError,AttributeError):
+                    return visual.NotDispatched('No exact Finder selection. Use mac_files list with source Finder, then one trash call for all matching refs.')
+                if not active() or s.view.keyboard!=visual.focus(d):
+                    return visual.NotDispatched('Focus changed. Inspect Finder again.')
+                args=selected
             if not permit(s,args,active):
-                return visual.NotDispatched('Permission not granted or target changed. No input sent.')
+                return visual.NotDispatched(s.review_problem or 'Permission not granted or target changed. No input sent.')
         if isinstance(args,dict) and str(args.get('kind','')).startswith('file_'):
             return self.files.run(args,cancel,deadline)
         if isinstance(args,dict) and args.get('kind')=='drag':

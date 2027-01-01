@@ -700,13 +700,20 @@ class StreamPanel:
         w=review.target
         if review.kind in ('public_search','live_action'):
             search=review.kind=='public_search'
-            voice=not getattr(self,'command',False)
-            title=('Search this exact query?' if search else 'Allow this action once?')+(' Say yes or no.' if voice else '')
+            voice=not getattr(self,'command',False) and getattr(review,'voice',False)
+            title='Search this exact query?' if search else 'Allow this action once?'
+            if voice:
+                title+=' Confirm by name or cancel.' if review.specific else ' Say yes or no.'
             if not host.WINDOWS:
                 # A normal Tk button can switch the front app and invalidate
                 # the exact control and screenshot the user is approving.
                 try:
                     from menu_bar import ConsentPanel
+                    display=getattr(review,'record_display',None)
+                    if display and self.source:
+                        self.source.demo_layer=None
+                        if self.demo and display.display[0]==self.demo.did:
+                            self.source.demo_layer=self.demo.publish()
                     panel=ConsentPanel(title,w,'Search once' if search else 'Allow once')
                 except Exception as exc:
                     self.review=None

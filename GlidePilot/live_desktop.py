@@ -1592,9 +1592,13 @@ class DesktopSource:
         while current() and self.last_input and time.monotonic()-self.last_input<.6:
             await asyncio.sleep(.04)
         if not current():return
-        p=take_answer(self,raw)
+        p=await asyncio.to_thread(take_answer,self,raw)
+        if not current():return
         if not p:
-            self.return_tool(c,item['call_id'],seq,'blocked','No approval. Nothing ran.',private=True)
+            retry=self.pending_review and getattr(self.pending_review.review,'clarified',False)
+            note=('Awaiting explicit spoken confirmation. Do not retry. Nothing ran.' if retry else
+                  'No approval. Nothing ran. The prompt has closed. Do not ask for a click.')
+            self.return_tool(c,item['call_id'],seq,'blocked',note,private=True)
             return
         if p.review.kind=='public_search' and self.research.enabled:
             query=p.review.target
@@ -1609,9 +1613,6 @@ class DesktopSource:
         # Re-enter normal validation and dispatch for one saved leaf only.
         # No tail of a keyboard sequence, follow-up action or original plan.
         step,effect,statement=p.action
-        if step.get('app')=='Detail':
-            self.return_tool(c,item['call_id'],seq,'blocked','Detail view expired. Inspect the target again.')
-            return
         try:
             view=await asyncio.to_thread(visual.snapshot,self,dict(kind='observe'),gen)
         except Exception:
@@ -1625,7 +1626,10 @@ class DesktopSource:
             name='mac_drag' if step['kind']=='drag' else 'mac_files'
             args={k:v for k,v in step.items() if k!='kind'}
         replay=dict(item,name=name,arguments=json.dumps(args))
-        await self.issue(c,replay,gen,seq,cancel,approved=p.action)
+        if time.monotonic()>=p.until:
+            self.return_tool(c,item['call_id'],seq,'blocked','Approval expired. Nothing ran.')
+            return
+        await self.issue(c,replay,gen,seq,cancel,approved=p.action,approved_until=p.until)
 
     async def issue_guidance(self,c,item,gen,seq,cancel):
         """View-only calls never reach the desktop action parser or dispatcher."""
@@ -1736,7 +1740,7 @@ class DesktopSource:
                 'Coverage counts locally scanned records, not a full reading. '
                 +json.dumps(hits,ensure_ascii=False))
 
-    async def issue(self,c,item,gen,seq,cancel,*,approved=None):
+    async def issue(self,c,item,gen,seq,cancel,*,approved=None,approved_until=None):
         start=time.monotonic()
         def current():
             return (self.actions and not self.closed and not self.stop.is_set() and
@@ -1758,7 +1762,7 @@ class DesktopSource:
             if self.live_reviews and isinstance(args,dict):
                 from live_permissions import declaration
                 statement=approved[2] if approved else declaration(args)
-                if statement.get('effect') not in ('','routine') and (
+                if statement.get('effect') not in ('unknown','routine') and (
                         len(args.get('actions',[]))>1 or (item['name']=='mac_keyboard'
                         and len(args.get('keys',[]))+bool(args.get('text'))+bool(args.get('submit'))>1)):
                     raise ValueError
@@ -2065,7 +2069,8 @@ class DesktopSource:
                                 import navigation
                                 result=await asyncio.to_thread(navigation.run,self.controls,args,cancel,c.deadline,current)
                             else:
-                                result=await asyncio.to_thread(self.controls.run,args,cancel,c.deadline)
+                                deadline=min(c.deadline,approved_until) if approved_until else c.deadline
+                                result=await asyncio.to_thread(self.controls.run,args,cancel,deadline)
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
                             if ticket:
                                 skipped = isinstance(result,visual.NotDispatched)

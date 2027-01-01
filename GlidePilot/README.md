@@ -1,25 +1,39 @@
-# GlidePilot Build 116 for macOS
+# GlidePilot Build 118 for macOS
 
-> [Download build 116 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/GlidePilot-116-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
+> [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
-[Quick Command](#quick-command-in-mac-build-116) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-116) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/SHA256SUMS.txt)
+[Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
 
-## What changed since build 115
+## What changed in build 118
+
+In build 118 you can approve Live actions by voice, including payments and permanent deletion. Listen for the question and name the exact action and target.
 
 Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePilot can reuse the answer or look up the same public topic again. The action model considers your request, recent conversation and screen before choosing whether to search.
 
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| A review appears | Say “yes” or “no” for that one step. Check the target and content first. |
+| A review appears | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
-Routine navigation and plain text edits generally proceed without a prompt. A clear instruction to send, pay or delete can authorize that action when the target and details match. In Quick Command, use the review panel because the microphone has already closed.
+Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails.
+
+### Spoken confirmations in continuous Live
+
+With **Spoken responses** on, GlidePilot asks for approval aloud. Wait for the question before replying. You can say “Yes” for the exact listed files, a draft send or a public query. For other commitments, name the action and target. The on-screen buttons remain optional.
+
+- **Empty the Bin** permanently deletes everything in it. To confirm that exact request in English, say “Confirm empty the Bin.” A plain “Yes” leaves the Bin alone.
+- **Payment** requires the recipient, amount and currency. For example, “Pay 25 US dollars to Example Store.” A separate text check gets the spoken reply and payee without the expected price. GlidePilot compares the returned price with the accessible checkout details on your Mac. It stops if those details are missing, ambiguous or changed.
+- **Record a window or display** or **replace an unsent draft** by naming the recording target or the conversation in your reply.
+
+Each answer applies to one pending action for up to 30 seconds. The action model receives the pending question with the reply. A brief “Yes” to a request requiring more detail can trigger one reminder within that same limit. GlidePilot checks the target again before acting. A separate app or macOS can still ask for confirmation or authentication.
+
+During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
 
 GlidePilot can misjudge who you’re speaking to. Silence does not mute the microphone. Mute it for private conversations and switch off **Settings → Action AI → Public web search** before discussing sensitive material.
 
-## Public questions in build 116
+## Public questions in build 118
 
 [Try a spoken search](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Check costs](https://glidepilot.tommygunstudio.com/costs.html) · [Troubleshoot a lookup](https://glidepilot.tommygunstudio.com/troubleshooting.html#web-search)
 
@@ -31,7 +45,7 @@ With or without Mac control, a release-date question, a product-name correction 
 
 In both modes the action model sees the request, recent dialogue and screen. It can decide to inspect a tab, answer, ask, act or request a public lookup. You can ask “Who won the match today?” without a special phrase. With search off, the lookup tool is unavailable.
 
-The overlay shows the public query. The model can use a continuous excerpt from this request or an earlier handled request for up to five minutes. For a follow-up, it can combine a topic phrase from a recent handled request with the whole new question. A silent aside does not qualify. New or rearranged details, URLs, email addresses and other uncertain queries require review. GlidePilot blocks recognized credential values and payment or account numbers. These checks are best effort. An ordinary public question can include a percentage, “bank”, “salary” or “calendar”. A private name in a request could still be searched by mistake. Turn search off for sensitive work.
+The overlay shows the public query. The model can use a continuous excerpt from this request or an earlier handled request for up to five minutes. For a follow-up, it can combine a topic phrase from a recent handled request with the new question, even when its wording changes. A silent aside does not qualify. New details, URLs, email addresses and other uncertain queries require review. GlidePilot blocks recognized credential values and payment or account numbers. These checks are best effort. An ordinary public question can include a percentage, “bank”, “salary” or “calendar”. A private name in a request could still be searched by mistake. Turn search off for sensitive work.
 
 Ask a current public question in English, for example “What is the latest stable Python release?” Live and Quick Command can look it up while **Control my Mac** is off. The public lookup operates independently of your browser. Ask “What about my account?” separately. Public information cannot establish a personal limit or deadline. A short follow-up can reuse the last public question. Quick Command uses its existing same-window and follow-up limits.
 
@@ -65,7 +79,7 @@ GlidePilot silences the reply while checking an end request. The panel confirms 
 
 Run `PYTHONPATH=.:tests python3.12 -m unittest test_thread_review test_follow_through` for offline simulations. The separate `tests/live_thread_acceptance.py` test requires macOS, a configured OpenAI API key in the process environment, and explicit `GP_PAID_REVIEW=yes`. It incurs API charges. It generates a spoken question and 33 synthetic messages, interrupts capture after movement 13 and checks the Live reply transcript against three facts. It uses a simulated display and wheel.
 
-## Quick Command in Mac build 116
+## Quick Command in Mac build 118
 
 Point at a control and ask “What does this do?” or highlight visible text and ask “Explain this.” Try “Circle it instead” on your next tap. GlidePilot uses the pointer at the shortcut, the visible selection and a fresh screen. Keep the intended window in front. The pointer is a reference only. View-only requests cannot enter text or click.
 
@@ -146,7 +160,7 @@ Reminders and folder reports need no AI. Shortcuts run with your privileges and 
 
 ## Menu bar and overlay
 
-Build 116 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
+Build 118 opens muted with a paper plane in the macOS menu bar. The menu remembers **Full app** or **Overlay only** across launches. Changing views keeps the same session, microphone state, model, control mode and drawings.
 
 - **Overlay only** starts with a small bar at the top center of the primary display. **Overlay position** moves it to a corner for this run. Click the plane in the bar to open Settings or inspect live captions, actions, time and cost.
 - **Start** begins paid sharing of all displays and the microphone with the configured providers. Check **View only** or **Control** before starting. Use **Mute mic** to pause input while sharing and charges continue. **Unmute mic** resumes input. **End & mute** stops sharing and clears the drawings. If a mark is in the way, choose **Clear annotations** in the menu.
@@ -555,7 +569,7 @@ Repeat the same disposable browsing tasks under each setting with the same windo
 
 ## Run from source on a Mac
 
-1. Use a checkout containing `MAC_BUILD = 116` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
+1. Use a checkout containing `MAC_BUILD = 118` in `GlidePilot/app_version.py`. Open the inner `GlidePilot` folder containing `Launch.command`.
 2. Use Python 3.12 **with Tk** for this checkout. The macOS installer from https://www.python.org/downloads/macos/ normally includes Tk. If you use Homebrew, install a Python version and its matching `python-tk` package (for example `brew install python@3.12 python-tk@3.12`).
 3. In Terminal, run the launcher from that folder.
 
@@ -587,7 +601,7 @@ python3 tests/make_fixtures.py
 python3 macos/build.py /path/to/standalone/python /path/to/destination
 ```
 
-Build 116 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
+Build 118 targets Apple Silicon macOS 14 and newer. The tested local build reused an existing standalone runtime and compiled its entry point with Clang. A new build has its own signature. The optional launcher must be pinned to the verified app signature before use. Only test native clicks and typing on non-sensitive content. This is experimental software.
 
 Both Mac builders make Python module directories read-only before signing. This keeps imports from adding bytecode files that invalidate the signature. Run development scripts against the checkout. If a helper needs the packaged runtime, start Python with `-I -B`. Verify the extracted app with `codesign --verify --deep --strict GlidePilot.app` after packaging.
 

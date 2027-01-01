@@ -700,7 +700,9 @@ class ClaudeWorker:
                        related_tasks=matching_tasks(s.memory, self.request) if s.goal and s.actions else [],
                        task=s.goal.context() if s.goal else '', latest_request=self.request)
         if s.pending_review and s.pending_review.answer_turn==s.input_turn:
-            context['pending_local_review']=s.pending_review.review.kind
+            pending=s.pending_review.review
+            context['pending_local_review']=pending.kind
+            context['pending_question_untrusted']=getattr(pending,'question','')
         if s.research and s.research.last:
             context['last_public_lookup_untrusted'] = [s.research.topic.saved,s.research.cite().text]
         if s.goal and s.research and s.research.draft_context(s.input_turn):

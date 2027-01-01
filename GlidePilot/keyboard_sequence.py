@@ -158,6 +158,8 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
         except Exception as exc:
             s.log('action.exception',exc=exc)
             return interrupted('Last step uncertain.')
+        if result.startswith('Verified ') and 'moved to Trash:' in result:
+            return result if i==len(args['steps'])-1 else 'Stopped. '+result+' Remaining keys withheld.'
         if not result.startswith('Delivered '):return interrupted(result)
     s.log('keyboard.sequence',count=len(args['steps']))
     return f"Delivered {len(args['steps'])} keyboard steps. Verify the updated view."

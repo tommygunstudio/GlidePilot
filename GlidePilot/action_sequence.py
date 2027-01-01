@@ -141,7 +141,7 @@ def parse(raw):
     return result
 
 
-def target(source, view, step):
+def target(source, view, step, *, layers=False):
     """Resolve against original pixels. visual.mouse rechecks owner and patch at dispatch."""
     if not view or view.generation != source.generation:
         return None
@@ -153,7 +153,7 @@ def target(source, view, step):
     if not display:
         return None
     hit = visual.hit(view.rows, pos, display, source.driver)
-    if hit and hit[2] == 0:
+    if hit and (layers or hit[2] == 0):
         return (hit[0], (hit[1],hit[3])), pos
 
 

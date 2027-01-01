@@ -443,6 +443,12 @@ class Chat:
             # This call has just passed the local effect check. Rebind the
             # existing draft only after re-reading the same thread and field.
             b.turn=b.send_turn=s.input_turn
+        resume=getattr(s,'review_resume',None)
+        replacing=kind=='chat_draft' and resume and resume[1].effect=='draft'
+        if replacing and same and resume[0]==args and focused():
+            if (w,b.field,chat_editor.value(ax,b.field))!=resume[1].control[2:]:
+                return blocked('replacement_changed')
+            b.turn=s.input_turn
         if b.turn!=s.input_turn:return blocked('inactive_thread')
         if not focused():return blocked(last_error)
         if kind=='chat_draft':
@@ -505,7 +511,8 @@ class Chat:
                 else:
                     if not s.approve or len(existing)>4096:return blocked('existing_draft')
                     self.review_turn=s.input_turn
-                    if not s.approve('draft',w,valid):
+                    from live_permissions import local_review
+                    if not local_review(s,'draft',w,args,valid,draft=(b.name,b.field,existing)):
                         return blocked('replacement_declined' if valid() else 'replacement_interrupted')
                 if not focused():return blocked(last_error)
                 key='AXValue'

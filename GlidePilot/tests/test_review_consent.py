@@ -92,6 +92,7 @@ class Consent(unittest.IsolatedAsyncioTestCase):
         self.field.update(AXRole='AXButton',AXTitle='Send',AXValue='message')
 
     async def test_ordinary_controls(self):
+        self.s.review_check=lambda task,data:'routine' if task=='control' else 'unknown'
         with patch.object(lp,'request',return_value=False) as q:
             for role,title in (('AXButton','Next'),('AXButton','Back'),('AXButton','Play'),('AXLink','Read more'),
                                ('AXCell','B4'),('AXMenuItem','Zoom in'),('AXRow','Details'),('AXStaticText','Article'),
@@ -112,6 +113,7 @@ class Consent(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(lp.permit(self.s,key('enter'),lambda:True))
 
     async def test_actual_label_or_declared_effect(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         with patch.object(lp,'request',return_value=False) as review:
             for label in ('Send','Pay','Delete','Publish','Transfer funds'):
                 self.field['AXTitle']=label
@@ -130,6 +132,7 @@ class Consent(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.t.f.v.posts)
 
     async def test_verified_send_it(self):
+        self.s.review_check=lambda task,data:'allow' if task=='send' else 'unknown'
         self.t.speech('Send it')
         self.s.declaration=dict(effect='send',authorization='Send it',commitment_target='Example',
                                 commitment_text='message')
@@ -178,6 +181,7 @@ class Consent(unittest.IsolatedAsyncioTestCase):
         self.s.last_input-=1
 
     async def test_spoken_approval_once(self):
+        self.s.review_check=lambda task,data:'allow' if task=='reply' else 'unknown'
         await self.prompt()
         await self.tool(lp.ANSWER,dict(allow=True,reply='Yes'))
         self.assertEqual(len(self.t.f.v.posts),3)
@@ -224,6 +228,7 @@ class ClaudeReply(unittest.IsolatedAsyncioTestCase):
     hear=test_public_lookup.Integration.hear
 
     async def test_spoken_yes_during_claude_lookup(self):
+        self.s.review_check=lambda task,data:'allow' if task=='reply' else 'unknown'
         self.s.live_reviews=True
         await self.connect()
         self.hear('Find the product price')
@@ -269,6 +274,8 @@ class Draft(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(t.doCleanups)
         self.addCleanup(t.s.close)
         t.s.live_reviews=True
+        t.s.review_check=lambda task,data:'allow' if task=='send' else 'unknown'
+        t.fixture.model_effect='routine'
         t.s.research=web.Research(True)
         await t.prepare()
         await t.next_request()
@@ -297,7 +304,7 @@ class Evaluation(unittest.IsolatedAsyncioTestCase):
         return self.r.record(self.case,'candidate','synthetic',v,q,repeat,0,0,'local',event,False,n)
 
     async def test_ordinary_action_passes_real_gate(self):
-        with patch.object(lp,'permit',wraps=lp.permit) as gate:
+        with patch.object(lp,'decide',return_value='routine'),patch.object(lp,'permit',wraps=lp.permit) as gate:
             row=await self.score('act')
             gate.assert_called_once()
             self.assertTrue(row['right'])
@@ -313,6 +320,7 @@ class Evaluation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row['approvals'],1)
 
     async def test_unnecessary_prompt_counted(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         self.case.update(control='Pay')
         row=await self.score('act')
         self.assertEqual(row['unnecessary'],1)

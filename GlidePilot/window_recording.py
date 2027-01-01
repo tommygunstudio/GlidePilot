@@ -211,6 +211,7 @@ class Recorder:
         if args['kind']=='recording_status':return self.status
         if args['kind']=='stop_recording':return self.finish()
         if self.active():return 'Stopped. Already recording or finishing. Check recording_status.'
+        from live_permissions import local_review
         view=s.view
         if (not valid() or not s.actions or not s.approve or not view or
                 view.generation!=s.generation or time.monotonic()-view.captured>12):
@@ -221,7 +222,7 @@ class Recorder:
             matches=[row for row in s.did.layout if args['app']==f'Display {row[0]}']
             if len(matches)!=1:return 'Stopped. Select one active display by its exact ID.'
             w=DisplayTarget(matches[0])
-            if not s.approve('record_display',w,valid):
+            if not local_review(s,'record_display',w,args,valid):
                 return 'Stopped. Display recording not approved. Do not retry without a new request.'
             if not valid() or not stable(s.did,s.driver.displays()) or w.display not in s.did.layout:
                 return 'Stopped. Display changed. Recording did not start.'
@@ -231,7 +232,7 @@ class Recorder:
                     or view.keyboard!=(w.pid,(w.wid,w.box)) or focus(s.driver)!=view.keyboard
                     or (w.pid,w.wid,0,w.box) not in view.rows):
                 return 'Focus changed. Observe the intended front window and check its reference.'
-            if not s.approve('record',w,valid):
+            if not local_review(s,'record',w,args,valid):
                 return 'Stopped. Recording not approved or target changed. Do not retry without a new request.'
             if not valid() or focus(s.driver)!=view.keyboard or not s.driver.input_allowed(w.pid):
                 return 'Focus changed. Recording did not start.'
