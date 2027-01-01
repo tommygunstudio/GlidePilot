@@ -1,10 +1,10 @@
-# GlidePilot Build 122 for macOS
+# GlidePilot Build 123 for macOS
 
 > [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
 
-## Direct control in continuous Mac Live
+## Direct control in Mac build 123
 
 With **Control my Mac** on, a clear spoken request can carry through the entire task. GlidePilot no longer adds an approval window or a 30-second wait to each action. This applies to OpenAI and Claude. **The model can send messages, spend money, start billable resources, record a window or display, and delete files without asking again.** Speech recognition and model mistakes can have real consequences. Leave control off for view-only guidance.
 
