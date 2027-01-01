@@ -570,6 +570,10 @@ class ClaudeWorker:
                 if s.goal.signal in ('stop','mute'):
                     self.objective = ''
                     self.refinements.clear()
+                elif self.answering_goal():
+                    # An answer is evidence for the pending review only. It
+                    # must not replace the goal with a one-word instruction.
+                    pass
                 elif s.goal.signal=='followup' and self.objective:
                     # Keep the original instruction intact. A complaint or
                     # qualifier belongs with it, but never rewrites it.
@@ -694,6 +698,12 @@ class ClaudeWorker:
         self.call.log('download.observed',generation=gen,duration_ms=int(credit*1000))
         return output
 
+    def answering_goal(self):
+        s=self.source
+        return bool(self.objective and s.goal and s.live_reviews and
+                    (s.goal.blocked or (s.pending_review and s.pending_review.answer_turn==s.input_turn))
+                    and plain(self.request)=='yes')
+
     async def conversation(self, gen, owner, timer=None):
         s, c = self.source, self.call
         initial = await self.opening_view(gen)
@@ -710,7 +720,8 @@ class ClaudeWorker:
             context['last_public_lookup_untrusted'] = [s.research.topic.saved,s.research.cite().text]
         if s.goal and s.research and s.research.draft_context(s.input_turn):
             context['unsent_draft_facts_untrusted'] = s.research.draft_context(s.input_turn)
-        if s.goal and self.objective and s.goal.signal in ('followup','reaffirm','question','clarify'):
+        if s.goal and self.objective and (self.answering_goal() or
+                s.goal.signal in ('followup','reaffirm','question','clarify')):
             context['active_goal_untrusted'] = self.objective
             earlier = [p for p in self.refinements if p != self.request[-240:]]
             if earlier:
@@ -722,6 +733,7 @@ class ClaudeWorker:
         seen = set()
         corrected = False
         observed_only = True
+        clarified_metering = False
         async with client(self.key) as api:
             if self.check_only:
                 # A previous call may already have posted input. Give Claude
@@ -836,6 +848,27 @@ class ClaudeWorker:
                 steps = use['input'].get('actions', [use['input']])
                 pure = (use['name']=='mac_control' and isinstance(steps,list) and len(steps)==1
                         and isinstance(steps[0],dict) and thread_review.allowed(steps[0]))
+                # A task_blocked response terminates the tool loop. Give the
+                # model one chance to distinguish a metered resource from an
+                # unknown checkout total before it yields an unfinished goal.
+                if (not clarified_metering and observed_only and not extended and s.actions
+                        and s.live_reviews and s.goal and not s.first_input and not s.pending_review
+                        and not s.goal.unresolved and not s.goal.ambiguous and not c.needs_check()
+                        and s.goal.signal not in ('question','stop','mute','clarify')
+                        and use['name']=='mac_control' and isinstance(steps,list) and len(steps)==1
+                        and isinstance(steps[0],dict) and steps[0].get('kind')=='task_blocked'):
+                    from live_permissions import on_vm_form
+                    if await asyncio.to_thread(on_vm_form,s):
+                        clarified_metering=True
+                        messages.extend([assistant,dict(role='user',content=[dict(type='tool_result',
+                            tool_use_id=use['id'], is_error=True,
+                            content='No input ran. Recheck the request and the visible Azure VM form. '
+                                    'Inspect pricing if needed. Usage billing has no fixed checkout total. '
+                                    'If creation was requested and only consent is missing, propose Create '
+                                    'alone with effect commit for one local spoken review. You still need '
+                                    'authorization. Respect refusals, price limits and missing choices. '
+                                    'For any actual blocker, return task_blocked with the specific issue.')])])
+                        continue
                 if extended and not pure:
                     if step>=STEPS or asyncio.get_running_loop().time()>=normal_end:
                         raise Failure('Only reading was extended. No other action ran.')

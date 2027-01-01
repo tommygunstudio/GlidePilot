@@ -55,6 +55,11 @@ def configure(session,worker,continuous):
         ' Declare sending, payment, deletion or other commitment even for unlabeled controls or shortcuts. '
         'Opening a review or validation step is routine. Creating a metered cloud resource '
         'is a commit, not a checkout. State the resource and rate if visible. Do not invent a total. '
+        'On the Azure Create a virtual machine page, first inspect pricing and configuration. '
+        'Respect any budget or condition. If the user requested creation and only consent is missing, '
+        'propose the final Create button alone with effect commit. GlidePilot asks about usage charges. '
+        'Never ask a separate preliminary yes or require a fixed total for usage billing. '
+        'If the user requires a rate and it is unavailable, explain the missing evidence once. '
         'When GlidePilot withholds input, say so. Never attribute a local check to the website. '
         'For payments supply the exact visible payee in commitment_target and the visible final amount '
         'including currency in commitment_text. Never invent unavailable details. '
@@ -240,7 +245,7 @@ class Target:
     def question(self):
         if self.stage:return self.stage.question()
         if self.effect=='provision':
-            return 'Create this Azure virtual machine? Usage charges may apply.'
+            return 'Create this Azure virtual machine now? Usage charges may apply. The exact cost is not verified.'
         if self.bin_action:
             return 'Permanently empty the Bin and delete everything in it?'
         if self.effect=='pay':
@@ -320,6 +325,19 @@ def azure_vm_page(ax,win):
     if ('create a virtual machine' in title or
             re.search(r'(?:^|/)create/microsoft\.virtualmachine(?:/|$)',url.fragment,re.I)):
         return address
+
+
+def on_vm_form(source):
+    """Read-only context for a worker stopping before a metered creation review."""
+    from window_index import attribute
+    try:
+        driver=source.driver
+        pid,_=driver.foreground()
+        ax=driver.ax
+        win=attribute(ax,ax.AXUIElementCreateApplication(pid),'AXFocusedWindow')
+        return bool(win and azure_vm_page(ax,win))
+    except Exception:
+        return False
 
 
 def target(source,step,declared='routine',control=None,cache=None,*,continuing=None):
