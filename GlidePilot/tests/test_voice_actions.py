@@ -53,22 +53,16 @@ class VoiceActions(unittest.IsolatedAsyncioTestCase):
         await self.reply(words)
         self.assertEqual(len(self.t.f.k.steps()),1)
 
-    async def test_short_yes_reprompts_without_click(self):
+    async def test_short_yes_answers_one_bin_question_without_reprompt(self):
         self.s.driver.foreground.return_value=(100,'Finder')
-        await self.ask(key('cmd+shift+delete'),'Yes.',effect='delete')
-        deadline=self.s.pending_review.until
+        review=await self.ask(key('cmd+shift+delete'),'Yes.',effect='delete')
+        self.assertEqual(review.question,'Permanently empty the Bin and delete everything in it?')
         await self.reply('Yes.')
-        self.assertFalse(self.t.f.k.steps())
-        self.assertTrue(self.s.pending_review.review.clarified)
-        self.assertEqual(deadline,self.s.pending_review.until)
-        words='Yes, empty the trash'
-        self.t.speech(words)
-        self.t.delegate()
-        self.s.last_input-=1
-        await self.reply(words)
-        self.assertEqual(len(self.t.f.k.steps()),1)
+        self.assertIsNone(self.s.pending_review)
+        await self.reply('Yes.')
+        self.assertEqual(self.t.f.k.steps(),['cmd+shift+delete'])
 
-    async def test_no_bare_yes_or_mixed_utterance(self):
+    async def test_no_standalone_or_mixed_authorization_outside_pending_answer(self):
         self.s.driver.foreground.return_value=(100,'Finder')
         self.s.review_check=Mock(return_value='allow')
         action=lp.target(self.s,key('cmd+shift+delete'))

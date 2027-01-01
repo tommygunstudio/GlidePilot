@@ -104,6 +104,44 @@ class Live(unittest.IsolatedAsyncioTestCase):
         ax.side_effect = read
         return values
 
+    async def ask_payment(self, answer):
+        values = self.native_checkout()
+        review = await self.ask(click(), answer, effect='pay', commitment_target='Example Store',
+                                commitment_text='USD 25')
+        self.assertEqual(review.question, 'Pay USD 25 to Example Store?')
+        return values
+
+    async def test_native_checkout_short_yes_one_use(self):
+        await self.ask_payment('Yes.')
+        await self.reply('Yes.')
+        self.assertIsNone(self.s.pending_review)
+        await self.reply('Yes.')
+        self.assertEqual(len(self.t.f.v.posts), 3)
+        self.s.review_check.assert_not_called()
+
+    async def test_caption_dash_on_short_yes(self):
+        await self.ask_payment('Yes—')
+        await self.reply('Yes')
+        self.assertEqual(len(self.t.f.v.posts), 3)
+
+    async def test_no_truncated_approval(self):
+        await self.ask_payment('Yes—but wait')
+        await self.reply('Yes')
+        self.assertFalse(self.t.f.v.posts)
+
+    async def test_native_checkout_short_yes_changed_total(self):
+        values = await self.ask_payment('Yes')
+        values['total'] = 'USD 250'
+        await self.reply('Yes')
+        self.assertFalse(self.t.f.v.posts)
+
+    async def test_native_checkout_no_is_final(self):
+        await self.ask_payment('No.')
+        await self.tool(lp.ANSWER, dict(allow=False, reply='No.'))
+        await self.reply('Yes')
+        self.assertIsNone(self.s.pending_review)
+        self.assertFalse(self.t.f.v.posts)
+
     async def test_native_checkout_matching_confirmation(self):
         self.native_checkout()
         words = 'Pay 25 US dollars to Example Store'
@@ -172,6 +210,27 @@ class Scroll(unittest.IsolatedAsyncioTestCase):
         out = await t.f.run_plan(wheel(), wheel())
         self.assertIn('No further scroll progress.', out['result'])
         self.assertEqual(t.d.q.CGEventCreateScrollWheelEvent.call_count, 1)
+
+    def floating(self):
+        rows = self.t.d.windows.side_effect
+        panel = dict(kCGWindowNumber=88, kCGWindowOwnerPID=101, kCGWindowLayer=3,
+                     kCGWindowBounds=dict(X=-800, Y=240, Width=600, Height=340))
+        self.t.d.windows.side_effect = lambda: [panel, *rows()]
+        return panel
+
+    async def test_scroll_visible_floating_panel_above_another_app(self):
+        self.floating()
+        await self.request('Scroll the practice list')
+        out = await self.t.f.run_plan(wheel(), wheel())
+        self.assertIn('No further scroll progress.', out['result'])
+        self.assertEqual(self.t.d.q.CGEventCreateScrollWheelEvent.call_count, 1)
+
+    async def test_replaced_floating_panel_stops_before_first_wheel(self):
+        panel = self.floating()
+        await self.request('Scroll the practice list')
+        panel['kCGWindowNumber'] = 89
+        await self.t.f.run_plan(wheel(), wheel())
+        self.t.d.q.CGEventCreateScrollWheelEvent.assert_not_called()
 
     async def test_changed_focus_before_first_scroll(self):
         await self.request('Scroll down')

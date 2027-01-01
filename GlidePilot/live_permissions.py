@@ -67,12 +67,13 @@ def configure(session,worker,continuous):
             'question if unresolved. A timeout cannot establish that a transfer failed. Never retry it.')
         session['instructions']+=(
             ' Every Live action review can be answered by voice. Ask the local approval question aloud '
-            'once when notified. Never tell the user to click a GlidePilot control. For a consequential '
-            'action ask for the action and target by name. For payment include the amount, currency and payee. '
+            'once when notified. Accept a direct yes or no for that question. Never require the user to '
+            'repeat its details. For payments say the amount, currency and payee in the question. '
             'Delegate the complete spoken answer, even a short yes or no. Never perform or retry the step yourself. '
             'Keep unrelated conversation silent. New requests supersede the question.')
         worker['instructions']+=(
             ' When the latest user utterance answers a pending local review, call answer_review alone. '
+            'A direct yes answers this single pending question including payments and deletion. '
             'Decide from the whole utterance. A refusal or correction never grants permission. '
             'Handle unrelated new requests normally. Do not resubmit a prior plan.')
     worker['tools']=tools
@@ -150,27 +151,23 @@ def take_answer(source,raw):
     topic=source.research.topic
     if (time.monotonic()>=p.until or topic.turn!=p.answer_turn or topic.began<=p.review.shown
             or not isinstance(raw,dict) or set(raw)!={'allow','reply'} or raw['allow'] is not True
-            or not isinstance(raw['reply'],str) or not exact(raw['reply'],topic.words)):
+            or not isinstance(raw['reply'],str)):
         return None
     words=topic.words
+    # The current, one-use review supplies the details. Do not make users
+    # recite them. A longer reply can change or qualify those details.
+    # Live can transcribe the same final yes as “Yes.” or “Yes—”.
+    # Only normalize that punctuation once the whole answer has settled.
+    def affirmative(text):
+        return bool(re.fullmatch(r'yes[.!—–-]?',text.strip(),re.I))
+    yes=affirmative(words) and affirmative(raw['reply'])
+    if not yes and not exact(raw['reply'],words):return None
     if getattr(p.review,'specific',False):
+        if not p.action:return None
         target=p.action[1]
-        if exact(words,'yes') and not getattr(p.review,'clarified',False):
-            # A short affirmative isn't consent here. Keep a single chance to
-            # give a specific spoken answer within the ORIGINAL time limit.
-            from window_recording import Review
-            reminder=Review(p.review.kind,p.review.target)
-            reminder.shown=time.monotonic()
-            reminder.voice=reminder.specific=reminder.clarified=True
-            reminder.question=p.review.question
-            if reminder.shown<p.until and topic.turn==source.input_turn==p.answer_turn and topic.words==words:
-                source.pending_review=Pending(reminder,source.input_turn,p.until,p.action)
-            return None
-        if not target.confirmed(source,words):return None
-    elif not re.fullmatch(r'yes[.!]?',words.strip(),re.I):
-        # The Live model and exact current transcript already agree on a
-        # plain affirmative. Independently check qualified answers.
-        if decide(source,'reply',question=p.review.question,reply=words)!='allow':return None
+        if target.control[0]=='point' or (target.effect=='pay' and not target.transaction):return None
+        if not yes and not target.confirmed(source,words):return None
+    elif not yes and decide(source,'reply',question=p.review.question,reply=words)!='allow':return None
     if (time.monotonic()>=p.until or source.input_turn!=p.answer_turn
             or topic.turn!=p.answer_turn or topic.words!=words):return None
     return p
@@ -230,12 +227,12 @@ class Target:
 
     def question(self):
         if self.bin_action:
-            return 'Permanently empty the Bin and delete everything in it? Say confirm followed by the action and the Bin, or cancel.'
+            return 'Permanently empty the Bin and delete everything in it?'
         if self.effect=='pay':
             if not self.transaction:
                 return 'I cannot verify the payee, amount and currency. No payment will be made.'
             payee,total=self.transaction
-            return f'Pay {total} to {payee}? Confirm the payment by repeating the amount, currency and recipient.'
+            return f'Pay {total} to {payee}?'
         if self.control[0]=='file_trash':
             from pathlib import Path
             names=', '.join(Path(p).name for p in self.control[1].splitlines())
@@ -245,15 +242,15 @@ class Target:
         if self.effect=='record':
             risk=('including notifications, captions and private windows' if self.control[0]=='record_display'
                   else 'including changes of tab')
-            return f'Record {self.control[1]}, {risk}, to Movies/GlidePilot? Name the recording target to confirm.'
-        if self.effect=='draft':return 'Replace the unsent draft in '+self.control[1]+'? Confirm the replacement and conversation.'
+            return f'Record {self.control[1]}, {risk}, to Movies/GlidePilot?'
+        if self.effect=='draft':return 'Replace the unsent draft in '+self.control[1]+'?'
         label=self.control[1] or self.effect
         context=self.recipient or self.anchor[3]
         location=self.anchor[1]+(f' ({context})' if context else '')
-        return f'{label} in {location}? Name the action and target to confirm, or cancel.'
+        return f'{label} in {location}?'
 
     def confirmed(self,source,words):
-        # A bare yes cannot authorize a commitment even if a model says yes.
+        # Check details volunteered in a longer reply. Plain yes is handled by take_answer.
         normalized=' '.join(re.findall(r'\w+',words.casefold()))
         if len(normalized.split())<2 or '?' in words:return False
         if self.bin_action:

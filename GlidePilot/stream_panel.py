@@ -703,7 +703,7 @@ class StreamPanel:
             voice=not getattr(self,'command',False) and getattr(review,'voice',False)
             title='Search this exact query?' if search else 'Allow this action once?'
             if voice:
-                title+=' Confirm by name or cancel.' if review.specific else ' Say yes or no.'
+                title+=' Say yes or no.'
             if not host.WINDOWS:
                 # A normal Tk button can switch the front app and invalidate
                 # the exact control and screenshot the user is approving.

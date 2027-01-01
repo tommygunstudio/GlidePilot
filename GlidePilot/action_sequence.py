@@ -223,11 +223,13 @@ def run(controls, args, cancel, deadline, valid):
             # A page may animate before the first wheel as well as between
             # wheels. Refresh only read-only batches within the original window.
             repeated = ix>first_scroll
-            original = target(s,view,step)
+            # A floating panel is itself the visible scroll target. Bind to
+            # the topmost hit, never to the document underneath it.
+            original = target(s,view,step,layers=True)
             if (repeated and cancel.wait(.10)) or not active():
                 return 'Cancelled.'
             fresh = visual.snapshot(s,step,gen,view)
-            if not original or target(s,fresh,step)!=original or fresh.keyboard!=scroll_focus:
+            if not original or target(s,fresh,step,layers=True)!=original or fresh.keyboard!=scroll_focus:
                 return partial('The scroll window changed.')
             if repeated and step==groups[ix-1][0] and visual.same_view(view,fresh):
                 return partial('No further scroll progress.')

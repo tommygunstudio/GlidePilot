@@ -1595,9 +1595,7 @@ class DesktopSource:
         p=await asyncio.to_thread(take_answer,self,raw)
         if not current():return
         if not p:
-            retry=self.pending_review and getattr(self.pending_review.review,'clarified',False)
-            note=('Awaiting explicit spoken confirmation. Do not retry. Nothing ran.' if retry else
-                  'No approval. Nothing ran. The prompt has closed. Do not ask for a click.')
+            note='No approval. Nothing ran. The prompt has closed. Do not ask for a click.'
             self.return_tool(c,item['call_id'],seq,'blocked',note,private=True)
             return
         if p.review.kind=='public_search' and self.research.enabled:

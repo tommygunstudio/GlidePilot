@@ -10,11 +10,9 @@
 
 GlidePilot recognizes native tabs, window buttons and common navigation controls without a second model call. It can open a context menu on the Dock or an unlabelled canvas and refreshes the view before the first scroll in a read-only sequence. If the window or focus changes, scrolling stops.
 
-A simple “Yes” works for a pending question that allows it. Payments still require the payee, amount and currency. GlidePilot now reads native macOS lists of checkout details and draft recipients and rechecks the target before acting.
+When GlidePilot asks for approval, say “Yes” or “No”. GlidePilot gives the details so you don't have to repeat them. It reads native macOS lists of checkout details and draft recipients and rechecks the target before acting.
 
-## Spoken approvals in build 118
-
-In build 118 you can approve Live actions by voice, including payments and permanent deletion. Listen for the question and name the exact action and target.
+## Live conversation
 
 Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePilot can reuse the answer or look up the same public topic again. The action model considers your request, recent conversation and screen before choosing whether to search.
 
@@ -29,13 +27,9 @@ Routine navigation and plain text edits generally proceed without a prompt. A cl
 
 ### Spoken confirmations in continuous Live
 
-With **Spoken responses** on, GlidePilot asks for approval aloud. Wait for the question before replying. You can say “Yes” for the exact listed files, a draft send or a public query. For other commitments, name the action and target. The on-screen buttons remain optional.
+With **Spoken responses** on, GlidePilot asks the question aloud. Answer “Yes” to approve the one pending action or “No” to cancel. For example, when asked “Pay USD 25 to Example Store?”, you can just say “Yes”. A payment requires a verified payee, amount and currency. Emptying the Bin permanently deletes everything in it. Read or listen to the whole question before you answer.
 
-- **Empty the Bin** permanently deletes everything in it. To confirm that exact request in English, say “Confirm empty the Bin.” A plain “Yes” leaves the Bin alone.
-- **Payment** requires the recipient, amount and currency. For example, “Pay 25 US dollars to Example Store.” A separate text check gets the spoken reply and payee without the expected price. GlidePilot compares the returned price with the accessible checkout details on your Mac. It stops if those details are missing, ambiguous or changed.
-- **Record a window or display** or **replace an unsent draft** by naming the recording target or the conversation in your reply.
-
-Each answer applies to one pending action for up to 30 seconds. The action model receives the pending question with the reply. A brief “Yes” to a request requiring more detail can trigger one reminder within that same limit. GlidePilot checks the target again before acting. A separate app or macOS can still ask for confirmation or authentication.
+The question expires after 30 seconds. GlidePilot checks the target again before acting. If the checkout details have changed, it stops. Separate app and macOS prompts can still require authentication. On-screen approval buttons remain available.
 
 During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
 

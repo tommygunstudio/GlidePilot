@@ -45,8 +45,8 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         self.s.review_check.assert_called_once()
         self.assertFalse(self.t.f.v.posts)
 
-    async def test_no_bare_yes_even_if_both_models_approve(self):
-        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
+    async def test_yes_cannot_approve_changed_payee_even_if_both_models_approve(self):
+        self.enterContext(patch.object(lp,'payment_details',side_effect=[('Example','USD 20'),('Other','USD 20')]))
         self.field['AXTitle']='Pay now'
         self.s.review_check=Mock(return_value='allow')
         await self.prompt()
