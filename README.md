@@ -2,13 +2,11 @@
 
 **Learn a Mac app by voice, or ask GlidePilot to operate it for you.** GlidePilot is an experimental accessibility app for Apple Silicon Macs. It opens muted. You decide when to share and whether to give it control.
 
-**[Download GlidePilot Build 116 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/GlidePilot-116-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
+**[Download GlidePilot Build 118 for Mac](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip)** · macOS 14 or later · Apple Silicon
 
-[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-116) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
+[Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
-## Local preview for build 118
-
-The public download remains build 116.
+## Spoken approvals in build 118
 
 In build 118 you can approve Live actions by voice, including payments and permanent deletion. Listen for the question and name the exact action and target.
 
@@ -39,13 +37,13 @@ GlidePilot can misjudge who you’re speaking to. Silence does not mute the micr
 
 **Costs and privacy.** Public web search is on by default. Each lookup can use up to two searches through Claude in mixed mode or OpenAI Terra in OpenAI-only mode. Searches cost about US$0.01 each plus tokens. AI speech check is off by default. Enabling it lets OpenAI transcribe up to 12 seconds of already shared audio again for a software question, at an estimated US$0.0045 per minute of audio. Both settings are under **Action AI**. Keep personal information out of web queries.
 
-[Voice search guide](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Search settings and limits](GlidePilot/README.md#public-questions-in-build-116) · [Full release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-116)
+[Voice search guide](https://glidepilot.tommygunstudio.com/voice.html#public-search) · [Search settings and limits](GlidePilot/README.md#public-questions-in-build-118) · [Full release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118)
 
 ## Try Quick Command
 
 **One shortcut, one spoken request.** With **Control my Mac** off, tap **Control–Option–Space**, confirm sharing if prompted and wait for **Listening**. Say *“Show me where to export this document.”* Pause for about a second. GlidePilot closes the mic, points out the control and ends sharing after the reply. Tap the shortcut again or choose **Cancel** to stop early. For a longer conversation, choose **Start**.
 
-- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-116) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
+- **Speak naturally.** [Quick Command](GlidePilot/README.md#quick-command-in-mac-build-118) streams your words to OpenAI Live as you speak. Tools wait until you finish. There’s no typing or Return key.
 - **Hear the whole answer.** Turn on **Spoken responses** for your OpenAI Live voice in either OpenAI-only or mixed Claude mode. GlidePilot checks the audio output again when the mic closes, including when a Bluetooth headset switches modes. It waits for playback to finish before disconnecting.
 - **Choose your shortcut.** Open **Quick Command settings** from the menu bar paper plane to change or disable the shortcut, enable Open at login or ask for confirmation again.
 
@@ -114,24 +112,24 @@ Ask GlidePilot to [read a thread](GlidePilot/README.md#long-thread-reviews) with
 
 ## Download the Mac app
 
-Build 116 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-116) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/SHA256SUMS.txt)
+Build 118 runs on Apple Silicon Macs with macOS 14 or later. The ZIP includes Python and the on-device speech models. [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
 
-1. Download **[GlidePilot-116-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/GlidePilot-116-Apple-Silicon.zip)**.
+1. Download **[GlidePilot-118-Apple-Silicon.zip](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip)**.
 2. Finish active work, disconnect MCP clients and quit any previous version. Unzip the archive and move the entire **GlidePilot** folder to Applications. Keep both apps together. Open **GlidePilot.app**. Look for the paper plane in the menu bar. The app is signed locally and has no Apple notarization. If macOS blocks the launch, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only proceed if you trust the download.
 3. For Live sessions, enter your OpenAI API key in **Settings**. Add an Anthropic key only for mixed mode. Choose **Save to Keychain** for each key you want to keep. See the [Keychain guide](launcher/Keychain.md).
 4. Choose a microphone. Grant microphone and screen recording access for sharing. View-only sharing works without full control or Accessibility. Mac control needs additional permission. macOS may request fresh permissions or Keychain approval after updating. Start with a blank document and keep **End & mute** within reach.
 
-To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
+To verify the download, save [SHA256SUMS.txt](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) beside the ZIP. In that folder, run the following command and check for `OK`.
 
 ```sh
 grep 'Apple-Silicon.zip$' SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-116/GlidePilot-116-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
+The [media sources](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Media-Sources.zip) are optional. You only need the Apple Silicon ZIP to run GlidePilot.
 
 ## Run from source
 
-Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 116`.
+Use an Apple Silicon Mac running macOS 14 or later, Git and Python 3.12 with Tk. The steps below are for development. The Mac download includes its own Python runtime. From the repository root, confirm that `GlidePilot/app_version.py` contains `MAC_BUILD = 118`.
 
 ```sh
 python3.12 -c 'import tkinter'
