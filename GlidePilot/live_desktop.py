@@ -1163,7 +1163,7 @@ class DesktopSource:
         if chat and kind=='magnify':
             basis+=' Current conversation near the composer. Inspect newest visible replies. Observe for the whole thread.'
         if not host.WINDOWS and outcome=='blocked' and 'verified editable field' in result:
-            basis+=' For a custom editor, inspect this view for a visible caret or prompt. If focused, use visual_type alone at that location. Never use this for secure fields.'
+            basis+=' For a custom or remote editor, inspect the refreshed view. If a visible caret or prompt confirms the intended empty field and no text was sent, continue with visual_type alone there. Read the result back before advancing. Never use this for secure fields or credentials.'
         if getattr(self.driver,'platform',None)=='windows':
             from dataclasses import replace
             from winpilot.targets import describe
@@ -2072,12 +2072,20 @@ class DesktopSource:
                             uncertain=re.search(r'\b(?:uncertain|unconfirmed|partial effects|could not be verified)\b',result,re.I)
                             if ticket:
                                 skipped = isinstance(result,visual.NotDispatched)
+                                attempted=args
+                                if isinstance(result,visual.DispatchPrefix):
+                                    # Reserve everything in flight, then narrow to the inputs
+                                    # actually attempted. Never consume an older receipt for
+                                    # a withheld step, even when a preceding click succeeded.
+                                    attempted=goal_context.dispatch_prefix(args,result.attempted)
+                                    ticket=self.goal.narrow(ticket,attempted)
+                                    uncertain=not result.focus_only
                                 if replacing and not skipped:
-                                    for old in replacing:self.goal.supersede(old,args)
-                                if skipped or (current() and not uncertain):
+                                    for old in replacing:self.goal.supersede(old,attempted)
+                                if ticket and (skipped or (current() and not uncertain)):
                                     self.goal.retire(ticket)
-                                elif dispatched_turn!=self.input_turn:
-                                    self.goal.interrupted_result(ticket,args,self.dispatch_field,self.dispatch_window)
+                                elif ticket and (dispatched_turn!=self.input_turn or isinstance(result,visual.DispatchPrefix)):
+                                    self.goal.interrupted_result(ticket,attempted,self.dispatch_field,self.dispatch_window)
                         finally:
                             self.review_resume=self.declaration=None
                             self.live_review=False

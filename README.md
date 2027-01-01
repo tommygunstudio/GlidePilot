@@ -6,6 +6,12 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
+## Remote typing and recovery in build 121
+
+When a click reaches a remote window but macOS cannot identify a text field, GlidePilot can check the caret and enter the text without replaying the click. It withholds Return and checks the visible result. If typing may already have started, it protects against repeating it. Credentials still require direct entry.
+
+Claude can use up to 12 additional successful screen observations or zooms after input during a mixed task. The action limit and time limit stay the same. A task that reaches the limit shows the reason. The shutdown log distinguishes local closure from a server acknowledgement.
+
 ## Voice approvals in build 120
 
 During a spoken Live session, keep working in the foreground app. GlidePilot asks for decisions by voice and shows the question in its existing controls. Say “Yes” or “No” without reaching for an approval window. On Azure VM creation pages it distinguishes validation, starting a metered VM and paying a fixed checkout total.

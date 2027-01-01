@@ -97,6 +97,7 @@ def enter_text(s,args,action,valid,same_patch,context):
         return 'The visible editor changed. Inspect its focus before typing.'
     q=d.q
     sent=0
+    attempted=False
     s.log('input.target',kind='visual_type',target='visual',display_id=display[0])
     try:
         for i,char in enumerate(action.text):
@@ -107,6 +108,7 @@ def enter_text(s,args,action,valid,same_patch,context):
             if not sent:
                 if chat:s.controls.chat.direct(s,pid,'visual_type')
                 s.log('input.sending',kind='visual_type')
+            attempted=True
             q.CGEventPost(q.kCGHIDEventTap,down)
             q.CGEventPost(q.kCGHIDEventTap,up)
             sent+=1
@@ -116,5 +118,7 @@ def enter_text(s,args,action,valid,same_patch,context):
     if sent:
         s.log('input.sent',kind='visual_type',chars=sent)
     if sent!=len(action.text):
-        return f'Stopped. {sent} characters dispatched. Check for partial input before continuing.'
+        if not attempted:
+            return visual.NotDispatched('Stopped. 0 characters dispatched. No text sent.')
+        return f'Stopped. {sent} characters dispatched. Input uncertain. Check for partial input before continuing.'
     return f'Delivered {sent} characters without Return. Inspect the visible text before continuing.'

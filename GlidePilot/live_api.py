@@ -662,7 +662,9 @@ class Call:
             raise
         self.log('peer.end',closed=self.closed,ready=self.ready,state='failed' if self.error else 'closed')
         if self.voice_end:
-            self.log('session.verified',closed=self.closed)
+            # Local shutdown was verified above. Remote acknowledgement
+            # is independent and may arrive after the close deadline.
+            self.log('session.verified',closed=True,remote_ack=self.closed)
             self.report('shutdown',True)
 
     async def run(self,key,offer=exchange):

@@ -1,8 +1,14 @@
-# GlidePilot Build 120 for macOS
+# GlidePilot Build 121 for macOS
 
 > [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
+
+## Remote typing and recovery in build 121
+
+When a click reaches a remote window but macOS cannot identify a text field, GlidePilot can check the caret and enter the text without replaying the click. It withholds Return and checks the visible result. If typing may already have started, it protects against repeating it. Credentials still require direct entry.
+
+Claude can use up to 12 additional successful screen observations or zooms after input during a mixed task. The action limit and time limit stay the same. A task that reaches the limit shows the reason. The shutdown log distinguishes local closure from a server acknowledgement.
 
 ## Voice approvals in build 120
 

@@ -130,6 +130,20 @@ def leaves(args):
         yield args
 
 
+def dispatch_prefix(args,count):
+    """Keep whole native groups and any attempted part of a keyboard group."""
+    if args['kind']=='keyboard':
+        return dict(kind='keyboard',steps=args['steps'][:count])
+    groups=[]
+    for step,size in args['groups']:
+        if count<=0:break
+        if size>count:
+            step=dispatch_prefix(step,count)
+        groups.append((step,min(size,count)))
+        count-=size
+    return dict(kind='sequence',groups=groups)
+
+
 def operation_summary(args):
     from mac_actions import key_name
     steps=[]
@@ -213,6 +227,16 @@ class Goal:
         token = object()
         self.receipts[token] = (args['kind'], self.target(view), turn, operations)
         return token
+
+    def narrow(self,ticket,args):
+        # Never rebind a partial operation to a later worker's view.
+        kind,target,turn,keys=self.receipts[ticket]
+        remaining=keys & self.operations(args)
+        if not remaining:
+            self.retire(ticket)
+            return None
+        self.receipts[ticket]=kind,target,turn,remaining
+        return ticket
 
     def overlaps(self, args, view):
         target = self.target(view)

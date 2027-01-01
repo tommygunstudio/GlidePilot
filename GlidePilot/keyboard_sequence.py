@@ -126,9 +126,10 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
     for i,step in enumerate(args['steps']):
         def interrupted(reason, *, preflight=False):
             message = f'Stopped. {i} keyboard steps delivered. {reason} Check the result before continuing.'
-            if not i and (preflight or isinstance(reason,visual_loop.NotDispatched)):
+            attempted=i+int(not preflight and not isinstance(reason,visual_loop.NotDispatched))
+            if not attempted:
                 return visual_loop.NotDispatched(message)
-            return message
+            return visual_loop.DispatchPrefix(message,attempted)
         if not current():return interrupted('Window changed or cancelled.',preflight=True)
         typing=step['kind']=='type'
         advancing=args.get('advance',False)
@@ -146,10 +147,10 @@ def run(controls,args,cancel,deadline,valid,*,bound_window=None):
             # Some AX providers publish the edited value a few frames late.
             for attempt in range(6):
                 if not current() or editable(d,frame.target_pid)!=field:
-                    return interrupted(f'Field changed. {final_key} withheld.')
+                    return interrupted(f'Field changed. {final_key} withheld.',preflight=True)
                 if field_value(d,field)==expected:break
                 if attempt==5 or cancel.wait(.025):
-                    return interrupted(f'Text unverified. {final_key} withheld.')
+                    return interrupted(f'Text unverified. {final_key} withheld.',preflight=True)
         def guard():
             return (current() and (not (typing or submitting) or editable(d,frame.target_pid)==field)
                     and (not submitting or field_value(d,field)==expected))

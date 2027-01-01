@@ -1263,17 +1263,25 @@ class StreamPanel:
         from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
         return AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)!=3
 
-    def ask_mic(self):
+    def ask_mic(self,*,starting=False):
         if host.WINDOWS:
             if not self.stop:os.startfile('ms-settings:privacy-microphone')
             return
         if self.stop: return
         from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
+        events=self.events
+        authorized=threading.Event()
+        def resolved(ok):
+            if ok:authorized.set()
+            events.put(('mic_grant',bool(ok)))
         if AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)==0:
-            events=self.events
-            AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio,lambda ok:events.put(('mic_grant',bool(ok))))
+            AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio,resolved)
         else:
-            self.events.put(('mic_grant',not self.permission_needed()))
+            resolved(not self.permission_needed())
+        # A grant made by the separate permissions helper can take one
+        # asynchronous refresh to reach this process. Only continue this
+        # same Start, never schedule a paid session from a late callback.
+        return starting and authorized.wait(.20) and not self.permission_needed()
 
     def start(self,test,*,local=False,goals_only=False,command=False):
         if self.goal_running() or (getattr(self,'proactive',None) and self.proactive.listener):return
@@ -1348,10 +1356,9 @@ class StreamPanel:
                     q.CGRequestScreenCaptureAccess()
                     return
                 status=AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)
-                if status!=3:
+                if status!=3 and not (status==0 and self.ask_mic(starting=True)):
                     reject('microphone')
                     self.notice_text('Allow microphone access, then start sharing again.',True)
-                    if status==0: self.ask_mic()
                     return
         if host.WINDOWS and not (test or local):
             from winpilot.native import protect_window

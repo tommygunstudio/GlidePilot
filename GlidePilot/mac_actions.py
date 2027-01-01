@@ -498,7 +498,7 @@ class Controls:
             from visual_entry import secure_input
             field=editable(d,frame.target_pid) if a.kind=='type' else None
             if a.kind=='type' and field is None:
-                return 'Stopped. No verified editable field. No text sent.'
+                return visual.NotDispatched('Stopped. No verified editable field. No text sent.')
             def recheck():
                 return (valid() and current()==frame and d.input_allowed(frame.target_pid) and
                         (field is None or (not secure_input() and editable(d,frame.target_pid)==field)))
@@ -509,7 +509,7 @@ class Controls:
                 from visual_entry import key_pair
                 for char in a.text:
                     down,up=key_pair(d.q,char)
-                    if not recheck():return 'Stopped. Check for partial typing before continuing.'
+                    if not recheck():return 'Stopped. Input uncertain. Check for partial typing before continuing.'
                     d.q.CGEventPostToPid(frame.target_pid,down)
                     d.q.CGEventPostToPid(frame.target_pid,up)
             else:
