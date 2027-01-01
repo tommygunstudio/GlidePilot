@@ -45,7 +45,8 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         self.s.review_check.assert_called_once()
         self.assertFalse(self.t.f.v.posts)
 
-    async def test_click_only_even_if_both_models_approve(self):
+    async def test_no_bare_yes_even_if_both_models_approve(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         self.field['AXTitle']='Pay now'
         self.s.review_check=Mock(return_value='allow')
         await self.prompt()
@@ -53,7 +54,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         self.s.review_check.assert_not_called()
         self.assertFalse(self.t.f.v.posts)
         for verb in ('pay','delete','commit','unknown'):
-            self.assertTrue(lp.Target(verb,(),('AXButton','')).click_only)
+            self.assertTrue(lp.Target(verb,(),('AXButton','')).specific)
 
     async def test_cross_process_and_layer(self):
         d=self.s.driver
@@ -64,7 +65,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
             def allow(*args):
                 target=self.s.review_action[1]
                 self.assertEqual(target.anchor[:3],(999,app,77))
-                self.assertTrue(target.click_only)
+                self.assertTrue(target.specific)
                 return True
             with patch('action_sequence.target',return_value=((999,(77,)),(10,10))), \
                  patch.object(d,'windows',return_value=[row]), \
@@ -85,6 +86,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.t.f.v.posts)
 
     async def test_control_check_and_failure(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         for name,verdict in [('Place your order','pay'),('Betaal','pay'),('Stuur','send'),
                              ('Verwyder','delete'),('Bestellung aufgeben','pay'),('Confirm payment','pay'),
                              ('Move to Bin','delete'),('Remove filter','routine'),('Purchase orders','routine')]:
@@ -159,7 +161,7 @@ class Files(unittest.TestCase):
             self.assertEqual(len(captured),1)
             action,target,_=captured[0]
             self.assertEqual(action,self.args)
-            self.assertFalse(target.click_only)
+            self.assertFalse(target.specific)
             self.assertIn(str(self.doc),target.detail())
             self.assertIn(str(self.second),target.detail())
             s.input_turn+=1

@@ -312,7 +312,7 @@ class Controls:
                     return visual.NotDispatched('Focus changed. Inspect Finder again.')
                 args=selected
             if not permit(s,args,active):
-                return visual.NotDispatched('Permission not granted or target changed. No input sent.')
+                return visual.NotDispatched(s.review_problem or 'Permission not granted or target changed. No input sent.')
         if isinstance(args,dict) and str(args.get('kind','')).startswith('file_'):
             return self.files.run(args,cancel,deadline)
         if isinstance(args,dict) and args.get('kind')=='drag':

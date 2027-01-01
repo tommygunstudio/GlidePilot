@@ -85,8 +85,14 @@ The previous synthetic run used a different scoring rule. Its inputs, records an
 
 ## Build 117
 
-Run `python3.12 -B -m unittest discover -s tests` offline. The new simulated desktop tests in test_build117 cover negative instructions, unrelated speech during playback, independent control interpretation, click-only decisions, multiple window owners, scoped Finder cleanup, one approval, changed items, partial results and search provenance.
+Run `python3.12 -B -m unittest discover -s tests` offline. The new simulated desktop tests in test_build117 cover negative instructions, unrelated speech during playback, independent control interpretation, refusal of generic assent for consequential actions, multiple window owners, scoped Finder cleanup, one approval, changed items, partial results and search provenance.
 
 One expectation changed in test_model_live. The previously handled Oslo forecast followed by “And tomorrow?” should now look up “Oslo tomorrow” without a second permission prompt. The screen-only, expired and sensitive cases still require protection. The simulated mac_control fixture can now supply the routine declaration for navigation and draft preparation. The resolved-path fixture uses a Path. Positive tests in test_review_consent supply the independent text verdict offline. The replay test supplies a routine verdict for its neutral Next button. No paid inference runs during unit tests.
 
 The frozen text cases in `tests/model_eval/review117.json` are [task, fields, expected]. Each was submitted once to review_check.evaluate, separately from the offline suite. `results117.jsonl` records decisions by zero-based index, elapsed milliseconds including connection setup and cumulative estimated USD. The check matched 11 of 12 draft instructions, 12 of 12 spoken answers and 12 of 12 controls. It rejected “Please send that to Jules now” for automatic sending. In the app this opens the approval panel. The sample contained no mistaken grants. Median latency was 1.706 s and p95 was 4.507 s. Estimated total cost was $0.008037. These numbers describe this sample, not a guarantee of accuracy or latency.
+
+## Spoken action reviews on Mac Live
+
+`test_voice_actions` simulates speech transcripts, models, screen refreshes, accessibility elements and input dispatch. It checks the Finder shortcut, cancellation, one reminder, expiry, single use, recording scope, draft replacement, close-up coordinates, and payment changes including a stale subtotal. The new payment check returns the amount and currency heard independently of the expected total. Tests that exercise payment review supply a simulated checkout. Missing checkout details must prevent input.
+
+The previous click-only assertions in `test_build117` are superseded by the requested spoken confirmation policy. A generic “Yes” still cannot authorize permanent deletion or payment. These offline tests do not measure speech recognition, speaker playback or model accuracy.

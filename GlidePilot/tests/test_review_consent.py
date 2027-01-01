@@ -113,6 +113,7 @@ class Consent(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(lp.permit(self.s,key('enter'),lambda:True))
 
     async def test_actual_label_or_declared_effect(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         with patch.object(lp,'request',return_value=False) as review:
             for label in ('Send','Pay','Delete','Publish','Transfer funds'):
                 self.field['AXTitle']=label
@@ -319,6 +320,7 @@ class Evaluation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row['approvals'],1)
 
     async def test_unnecessary_prompt_counted(self):
+        self.enterContext(patch.object(lp,'payment_details',return_value=('Example','USD 20')))
         self.case.update(control='Pay')
         row=await self.score('act')
         self.assertEqual(row['unnecessary'],1)

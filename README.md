@@ -15,11 +15,21 @@ Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePi
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| A review appears | Check the exact details. Answer by voice only when offered. Payments and permanent deletion always require a click. |
+| A review appears | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
-Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails. Emptying the Bin requires a click.
+Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails.
+
+### Spoken confirmations in continuous Live
+
+With **Spoken responses** on, GlidePilot asks for approval aloud. Wait for the question before replying. You can say “Yes” for the exact listed files, a draft send or a public query. For other commitments, name the action and target. The on-screen buttons remain optional.
+
+- **Empty the Bin** permanently deletes everything in it. To confirm that exact request in English, say “Confirm empty the Bin.” A plain “Yes” leaves the Bin alone.
+- **Payment** requires the recipient, amount and currency. For example, “Pay 25 US dollars to Example Store.” A separate text check gets the spoken reply and payee without the expected price. GlidePilot compares the returned price with the accessible checkout details on your Mac. It stops if those details are missing, ambiguous or changed.
+- **Record a window or display** or **replace an unsent draft** by naming the recording target or the conversation in your reply.
+
+Each answer applies to one pending action for up to 30 seconds. The action model receives the pending question with the reply. A brief “Yes” to a request requiring more detail can trigger one reminder within that same limit. GlidePilot checks the target again before acting. A separate app or macOS can still ask for confirmation or authentication.
 
 During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
 

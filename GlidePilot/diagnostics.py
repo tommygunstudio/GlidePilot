@@ -92,6 +92,8 @@ TAGS.update({'send_button','return_key','existing_echo','no_button','model_edit'
 COUNTERS.update({'unique_button','existing_echo'})
 TAGS.update({'distinct','reverified','record_display'})
 COUNTERS.update({'unchanged','prefix_seen','caret_end','range_match'})
+EVENTS.add('review.check')
+TAGS.update({'control','send','reply','confirm','payment'})
 EVENTS.update({'review.checkpoint','review.recheck','draft.recovery','goal.checkpoint'})
 TAGS.update({'mac_keyboard','keyboard','local','navigate','scroll_run'})
 EVENTS.update({'navigation.first_input','navigation.first_tool','navigation.gap','navigation.end',
