@@ -219,16 +219,17 @@ def run(controls, args, cancel, deadline, valid):
         if not active():
             return 'Cancelled.'
         kind = step['kind']
-        if scrolling and kind=='scroll' and ix>first_scroll:
-            # Wheel events move the very pixels used for targeting. Refresh
-            # only a read-only batch and keep the original window binding.
+        if scrolling and kind=='scroll':
+            # A page may animate before the first wheel as well as between
+            # wheels. Refresh only read-only batches within the original window.
+            repeated = ix>first_scroll
             original = target(s,view,step)
-            if cancel.wait(.10) or not active():
+            if (repeated and cancel.wait(.10)) or not active():
                 return 'Cancelled.'
             fresh = visual.snapshot(s,step,gen,view)
             if not original or target(s,fresh,step)!=original or fresh.keyboard!=scroll_focus:
                 return partial('The scroll window changed.')
-            if step==groups[ix-1][0] and visual.same_view(view,fresh):
+            if repeated and step==groups[ix-1][0] and visual.same_view(view,fresh):
                 return partial('No further scroll progress.')
             view = s.view = fresh
         start = time.monotonic()

@@ -3,6 +3,7 @@ import asyncio
 import re
 import time
 from review_check import decide
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -166,7 +167,10 @@ def take_answer(source,raw):
                 source.pending_review=Pending(reminder,source.input_turn,p.until,p.action)
             return None
         if not target.confirmed(source,words):return None
-    elif decide(source,'reply',question=p.review.question,reply=words)!='allow':return None
+    elif not re.fullmatch(r'yes[.!]?',words.strip(),re.I):
+        # The Live model and exact current transcript already agree on a
+        # plain affirmative. Independently check qualified answers.
+        if decide(source,'reply',question=p.review.question,reply=words)!='allow':return None
     if (time.monotonic()>=p.until or source.input_turn!=p.answer_turn
             or topic.turn!=p.answer_turn or topic.words!=words):return None
     return p
@@ -194,17 +198,16 @@ def consequence(label):
     if COMMIT.fullmatch(label):return 'commit'
 
 
-def classify(source,role,name,context,cache):
-    if role not in ('AXButton','AXMenuItem','AXMenuButton','AXPopUpButton','AXSplitGroup',
-                    'AXRadioButton','AXUnknown',None):return None
-    known=consequence(name)
-    if known:return known
-    if not name:return 'unknown'
-    identity=(role,name,context)
-    if identity not in cache:
-        cache[identity]=decide(source,'control',role=role,label=name,context=context)
-    result=cache[identity]
-    return None if result=='routine' else result
+def navigation(ax,el,role,sub,name,context):
+    # Use the resolved Mac control, never words in the spoken request.
+    from window_index import attribute
+    if role not in ('AXButton','AXRadioButton'):return False
+    if sub in ('AXTabButton','AXCloseButton','AXMinimizeButton','AXZoomButton','AXFullScreenButton'):
+        return True
+    if role=='AXRadioButton':
+        parent=attribute(ax,el,'AXParent')
+        return bool(parent and attribute(ax,parent,'AXRole')=='AXTabGroup')
+    return not any(context[1:]) and name.casefold() in ('back','forward','next','previous')
 
 
 @dataclass(frozen=True)
@@ -279,6 +282,11 @@ class Target:
         return text[:295]+('…' if len(text)>295 or len(self.content)>110 else '')
 
 
+def ax_children(value):
+    # PyObjC exposes AXChildren as NSArray, a Sequence but not a list.
+    return value if isinstance(value,Sequence) and not isinstance(value,(str,bytes,bytearray)) else ()
+
+
 def target(source,step,declared='routine',control=None,cache=None):
     from action_sequence import target as locate
     from accessible_controls import label
@@ -293,6 +301,23 @@ def target(source,step,declared='routine',control=None,cache=None):
     if kind=='activate_control' and control is None:return  # checked at the resolved AX element
     if kind not in ('key','click','double_click','right_click','middle_click','activate_control',
                     'file_trash','chat_send') and not forced:return
+    if kind=='right_click' and not forced:
+        from control_names import norm
+        # Opening a context menu on a canvas or the Dock need not hit a
+        # labelled control. The dispatchers still check owner and pixels.
+        # Choosing an item from the menu is a separate reviewed action.
+        app=norm(step.get('app',''))
+        if app in ('dock','menubar','desktop') or (
+                source.visual and app in ('screen','detail','frontmost')):return
+    if kind=='key':
+        chord=key_name(step['text'])
+        parts=chord.split('+')
+        last=parts[-1]
+        commit_key=set(parts) in ({'cmd','shift','d'},{'ctrl','d'},{'cmd','shift','s'})
+        # Only these keys have a focus-dependent effect. The input dispatcher
+        # still validates focus and permission for every shortcut.
+        if not forced and not commit_key and set(parts).isdisjoint(
+                ('enter','numpadenter','space','delete','backspace','forwarddelete')):return
     d=source.driver
     # A sheet, popup or Dock menu can be owned by a different process and
     # belong to a non-zero window layer. Use the actual topmost hit.
@@ -339,25 +364,37 @@ def target(source,step,declared='routine',control=None,cache=None):
         value=attribute(ax,el,key) if el else None
         return value[:100] if isinstance(value,str) and value!=name else ''
     context=(app,describe('AXDescription'),describe('AXHelp'))
+
+    def classify_control():
+        if role not in ('AXButton','AXMenuItem','AXMenuButton','AXPopUpButton','AXSplitGroup',
+                        'AXRadioButton','AXUnknown',None):return None
+        known=consequence(name)
+        if known:return known
+        if not forced and navigation(ax,el,role,sub,name,context):return None
+        if not name:return 'unknown'
+        identity=(role,name,context)
+        if identity not in cache:
+            cache[identity]=decide(source,'control',role=role,label=name,context=context)
+        result=cache[identity]
+        return None if result=='routine' else result
+
     action=None
     bound=source.controls.chat.bound
     if bound and (bound.pid,bound.wid)!=(pid,wid):bound=None
     if kind=='chat_send':
         action='send'
     elif kind=='key':
-        chord=key_name(step['text'])
-        last=chord.split('+')[-1]
         editable=role in FIELDS
         if (last in ('enter','numpadenter') and app.casefold() in
                 ('terminal','iterm','iterm2','warp','ghostty','alacritty','kitty','wezterm')):
             action='commit'
         elif last in ('delete','backspace','forwarddelete'):
             if not editable or 'cmd+' in chord:action='delete'
-        elif set(chord.split('+')) in ({'cmd','shift','d'},{'ctrl','d'},{'cmd','shift','s'}):
+        elif commit_key:
             action='commit'
         elif last in ('enter','numpadenter','space') and not (editable and last=='space'):
             if chord!='shift+enter':
-                action=classify(source,role,name,context,cache)
+                action=classify_control()
                 if not action and last!='space' and 'AXSearchField' not in (role,sub):
                     if editable and (bound or MESSAGING.search(app+' '+title)):
                         action='send'
@@ -365,7 +402,7 @@ def target(source,step,declared='routine',control=None,cache=None):
                             (role=='AXTextField' and not name)):
                         action='commit'
     elif role not in FIELDS and kind!='right_click':
-        action=classify(source,role,name,context,cache)
+        action=classify_control()
     empty_bin=(app.casefold() in ('finder','dock') and (
         (kind=='key' and set(chord.split('+')) in
          ({'cmd','shift','delete'},{'cmd','shift','backspace'})) or
@@ -397,7 +434,7 @@ def target(source,step,declared='routine',control=None,cache=None):
                 if desc in ('to','cc','bcc','recipient','recipients'):
                     recipients.append((desc,str(attribute(ax,node,'AXValue') or '')))
             children=attribute(ax,node,'AXChildren')
-            if isinstance(children,(tuple,list)):todo.extend(children[:80])
+            todo.extend(ax_children(children)[:80])
         if recipients:dest=', '.join(k+' '+v for k,v in recipients)
     if not isinstance(dest,str):dest=''
     if recipients and len(recipients)==1 and recipients[0][0]=='to':
@@ -460,7 +497,7 @@ def payment_details(source,ax,window,element):
                     if len(value)<=32 and (amount:=money(value)):
                         other_amounts.add(amount)
         children=attribute(ax,node,'AXVisibleChildren') or attribute(ax,node,'AXChildren')
-        if isinstance(children,(tuple,list)):todo.extend(children[:160])
+        todo.extend(ax_children(children)[:160])
     # An earlier total may still be visible as a subtotal after checkout
     # changes. Do not authorize against an ambiguous list of prices.
     if not remaining and len(other_amounts)==1 and not todo:return payee,total
