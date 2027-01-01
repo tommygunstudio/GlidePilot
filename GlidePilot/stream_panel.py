@@ -961,7 +961,7 @@ class StreamPanel:
             self.start_btn.effect(text='Start sharing · '+mode)
             self.session_menu.entryconfigure(0,label='Start Sharing · '+mode)
         if self.actions.get():
-            hint=('Model can replace and send chats directly.' if not host.WINDOWS and self.model_chat.get()
+            hint=('Live can send, spend or delete without asking again.' if not host.WINDOWS
                   else 'Nearby speech can control apps without prompts.')
         elif host.WINDOWS: hint='Ask about your screen. Desktop control is off.'
         else:
@@ -1396,7 +1396,7 @@ class StreamPanel:
                 self.source.goals_only=goals_only
                 if not (host.WINDOWS or goals_only or local):
                     import public_lookup, search_speech
-                    self.source.live_reviews=True
+                    self.source.enable_mac_live()
                     self.source.research=public_lookup.Research(
                         not local_flags.enabled(public_lookup.DISABLED),
                         speech_check=local_flags.enabled(search_speech.OPT_IN))

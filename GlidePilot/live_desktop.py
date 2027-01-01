@@ -309,7 +309,7 @@ def mac_capabilities(source, selected):
     )
 
 
-def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance=False,goals=False):
+def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance=False,goals=False,direct=False):
     preferences=preference_prompt(custom_instructions)
     live = ("Use live speech, prior conversation and the current screens to understand the user's goal, "
             "including pauses, corrections and references. Track likely targets on screen as the user speaks. "
@@ -344,7 +344,8 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
     if not host.WINDOWS:
         live+=(' For explicit requests to record, use local video-only recording with control enabled. '
                'Distinguish one window from one entire display. Ask which display if ambiguous. Do not record a request to implement recording. '
-               'Explain that the user must confirm in GlidePilot and the clip has no audio. '
+               +('Explain that the clip has no audio. ' if direct else
+                 'Explain that the user must confirm in GlidePilot and the clip has no audio. ')+
                'Do not claim recording until verified. Delegate stop_recording to end just the clip. '
                'Your own logs means GlidePilot’s local files in ~/Library/Logs/GlidePilot/gp-*.jsonl. '
                'These are separate from inaccessible backend service logs. For the active journal use session_log when control is enabled. '
@@ -406,7 +407,8 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
         operator+=(
             ' For explicit recording requests observe first. Use record_window alone on verified front @window '
             'or record_display alone only for an explicit entire screen ("Display N" with exact layout ID). '
-            'Ask if unclear. Require local confirmation. Never switch scope, use the overlay or retry a decline. '
+            +('Ask if unclear. ' if direct else 'Ask if unclear. Require local confirmation. ')+
+            'Never switch scope, use the overlay or retry a decline. '
             'Check recording_status before dependent work. stop_recording saves. Both use Frontmost. '
             'For diagnostics or access use session_log Frontmost (local counters and path), '
             'optionally then observe. Never copy growing journals, operate GlidePilot or infer permission loss '
@@ -425,7 +427,9 @@ def config(actions,model=None,custom_instructions="",*,model_chat=False,guidance
                 'chat_send (button or Return), direct click on the visible send arrow or key enter. If clearly unsent inspect the latest image. '
                 'For uncertain delivery inspect without resending. ')
         else:
-            operator+=('A conflicting draft can only be replaced via the local approval prompt. Never ask to select all or delete. '
+            operator+=('Leave conflicting drafts alone when direct chat editing is off. ' if direct else
+                       'A conflicting draft can only be replaced via the local approval prompt. ')
+            operator+=('Never ask to select all or delete. '
                    'If focus is unclear or the editor is unlabeled, click once inside the visible message box on Screen. '
                    'Follow that click immediately with paired chat_check and chat_draft, leaving x,y zero to reuse the verified click. '
                    'Use chat_check with the @window reference and exact '
@@ -529,6 +533,7 @@ class DesktopSource:
         self.claude_key=''
         self.research=None
         self.live_reviews=False
+        self.direct_actions=False
         self.pending_review=self.review_action=self.review_resume=self.declaration=None
         self.confirmation=self.checking_confirmation=self.next_confirmation=None
         self.spend_alert=False
@@ -635,6 +640,12 @@ class DesktopSource:
             self.mic.close()
             raise
 
+    def enable_mac_live(self):
+        # Stream panel only. Keep search privacy and voice routing enabled.
+        self.live_reviews=True
+        self.direct_actions=bool(self.actions and not self.goals_only and not host.WINDOWS
+                                 and not getattr(self,'one_shot',False))
+
     def session(self):
         if self.goals_only:
             import voice_goals
@@ -672,7 +683,7 @@ class DesktopSource:
             if self.actions:session['delegation']['responses']['instructions']+=preferences
         else:
             session=config(self.actions,selected,self.custom_instructions if suffix is None else '',model_chat=self.model_chat,
-                           guidance=self.guidance,goals=bool(self.voice_goals))
+                           guidance=self.guidance,goals=bool(self.voice_goals),direct=self.direct_actions)
             if suffix is not None:suffix.append(preference_prompt(self.custom_instructions))
         if isinstance(self.did,DesktopMap):
             if self.guidance:
@@ -787,7 +798,7 @@ class DesktopSource:
             from live_permissions import configure
             target=self.claude_options if claude else session.get('delegation',{}).get('responses')
             if target is not None:
-                configure(session,target,not getattr(self,'one_shot',False))
+                configure(session,target,not getattr(self,'one_shot',False),direct=self.direct_actions)
         if not host.WINDOWS and not getattr(self,'one_shot',False):
             from live_permissions import END_TOOL
             target=self.claude_options if claude else session.get('delegation',{}).get('responses')

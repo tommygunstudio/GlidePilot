@@ -865,8 +865,10 @@ class ClaudeWorker:
                             content='No input ran. Recheck the request and the visible Azure VM form. '
                                     'Inspect pricing if needed. Usage billing has no fixed checkout total. '
                                     'If creation was requested and only consent is missing, propose Create '
-                                    'alone with effect commit for one local spoken review. You still need '
-                                    'authorization. Respect refusals, price limits and missing choices. '
+                                    +('alone. Proceed on the clear request without another approval. '
+                                      if s.direct_actions else
+                                      'alone with effect commit for one local spoken review. You still need authorization. ')+
+                                    'Respect refusals, price limits and missing choices. '
                                     'For any actual blocker, return task_blocked with the specific issue.')])])
                         continue
                 if extended and not pure:

@@ -4,11 +4,13 @@
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
 
-## Spoken approvals in build 122
+## Direct control in continuous Mac Live
 
-In continuous Mac Live, one spoken approval can carry through a matching confirmation dialog for a named deletion, shutdown or restart. GlidePilot checks the app, window, document and named target again at each step. For Azure resource groups it checks the subscription and group in the portal address. A VM approval never covers its resource group. A changed or unclear target, a repeated step, an uncertain result, a new spoken turn or more than 60 seconds ends that approval. Payments and sends keep their existing checks.
+With **Control my Mac** on, a clear spoken request can carry through the entire task. GlidePilot no longer adds an approval window or a 30-second wait to each action. This applies to OpenAI and Claude. **The model can send messages, spend money, start billable resources, record a window or display, and delete files without asking again.** Speech recognition and model mistakes can have real consequences. Leave control off for view-only guidance.
 
-When Claude hears “Yes” on a pending review or a blocked task, it keeps the original goal in context. On an Azure VM creation form, Claude can recheck a reported blocker once before requesting a spoken decision about usage charges. A request with a price limit still requires evidence that the limit is met.
+For example, when you ask GlidePilot to create a VM, it can inspect the configuration and pricing, proceed through validation and start deployment. It should ask about a missing choice or unmet budget and verify the result. A deployment that has started can still fail.
+
+macOS permissions, app authentication, public search privacy checks, Quick Command and separate MCP permissions remain in place. Say “Stop” to interrupt a task or “End and mute” to disconnect.
 
 ## Remote typing and recovery in build 121
 
@@ -16,15 +18,9 @@ When a click reaches a remote window but macOS cannot identify a text field, Gli
 
 Claude can use up to 12 additional successful screen observations or zooms after input during a mixed task. The action limit and time limit stay the same. A task that reaches the limit shows the reason. The shutdown log distinguishes local closure from a server acknowledgement.
 
-## Voice approvals in build 120
-
-During a spoken Live session, keep working in the foreground app. GlidePilot asks for decisions by voice and shows the question in its existing controls. Say “Yes” or “No” without reaching for an approval window. On Azure VM creation pages it distinguishes validation, starting a metered VM and paying a fixed checkout total.
-
 ## Smoother Live control in build 119
 
 GlidePilot recognizes native tabs, window buttons and common navigation controls without a second model call. It can open a context menu on the Dock or an unlabelled canvas and refreshes the view before the first scroll in a read-only sequence. If the window or focus changes, scrolling stops.
-
-When GlidePilot asks for approval, say “Yes” or “No”. GlidePilot gives the details so you don't have to repeat them. It reads native macOS lists of checkout details and draft recipients and rechecks the target before acting.
 
 ## Live conversation
 
@@ -33,21 +29,13 @@ Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePi
 | During Live | What to expect |
 | --- | --- |
 | You pause to dictate into another app | GlidePilot tries to stay quiet. Give your next command without a wake word. |
-| GlidePilot asks for approval | In continuous Live, listen for the question and answer by voice. Say “No” to cancel. |
+| You request an action with control on | GlidePilot can act immediately. Specify the target and any limits in your request. |
 | You interrupt an action | GlidePilot looks at the screen again. It checks that the original field is empty before retrying uncertain typing. |
 | You say “Please disconnect the voice assistant now” | GlidePilot ends sharing and closes the mic. Check that **Start** returns. “End and mute” still works. |
 
-Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails.
+For Finder cleanup, GlidePilot checks selected file references and can group up to 12 items. It verifies each item before moving it to the Bin. Emptying the Bin permanently deletes its contents.
 
-### Spoken confirmations in continuous Live
-
-With **Spoken responses** on, GlidePilot asks the question aloud. Answer “Yes” to approve the one pending action or “No” to cancel. For example, when asked “Pay USD 25 to Example Store?”, you can just say “Yes”. A payment requires a verified payee, amount and currency. Emptying the Bin permanently deletes everything in it. Read or listen to the whole question before you answer.
-
-The question expires after 30 seconds. GlidePilot checks the target again before acting. If the checkout details have changed, it stops. Separate app and macOS prompts can still require authentication. With the mic and spoken responses on, Live shows the action question in the existing controls without a separate “Allow once” window. Quick Command, a muted microphone or disabled spoken responses still have a button fallback. Public search reviews still show the exact query.
-
-On a recognized Azure VM creation page, **Review + create** opens validation directly. **Create** asks once about provisioning and possible usage charges. A checkout payment still needs a verified payee, total and currency.
-
-During Live and Quick Command, a separate OpenAI Terra request can check the current instruction against the recipient and draft, a spoken answer against the approval question, or a control label against its app and accessibility description. These checks send text, incur API charges and may add delay. They receive no screenshots or prior conversation. An inconclusive check requires local review or leaves the action unapproved. In Quick Command, use the review panel because the microphone has already closed.
+Public search can still show the exact query for a privacy decision before it leaves your Mac. Quick Command keeps its own review panel because its microphone closes after your request. These reviews may use separate text-only OpenAI checks that add cost and latency.
 
 GlidePilot can misjudge who you’re speaking to. Silence does not mute the microphone. Mute it for private conversations and switch off **Settings → Action AI → Public web search** before discussing sensitive material.
 
@@ -324,9 +312,7 @@ In Live Mac control, a correction interrupts the current action. The model can u
 
 If speech interrupts input, the next request can continue in ordinary language. GlidePilot keeps the interrupted operations and window identity, marks the outcome unknown and requires a new view before a retry. This includes grouped actions, navigation and keyboard sequences. A repeated text write requires evidence that the original field is empty. If GlidePilot cannot verify the field, it stops.
 
-Routine navigation, following links and editing plain text usually need no approval. For a commitment such as sending, paying or deleting, the worker declares the effect. GlidePilot also checks the actual control when available. A clear current request can cover a verified matching target and content. For example, “Send it” can refer to a verified draft still open in the same thread. GlidePilot can ask if it cannot establish the match. A custom control may provide little information to check.
-
-During Live, wait for the approval panel, then say yes or no or click the panel. The model interprets the new spoken answer. GlidePilot checks it against the fresh microphone transcript and binds it to one pending step or query. Approval expires after 30 seconds or sooner if the task ends. A change to the app, window, control or readable draft details invalidates approval. A moving caret alone need not. Voice replies need an active microphone. Quick Command closes its microphone after the request, so use the panel there. **End & mute** still stops sharing.
+In continuous Mac Live, the model chooses actions from your request and the current screen. GlidePilot skips the extra control classification and approval cycle. Window targeting, file references, cancellation, and checks on uncertain input still apply. Quick Command retains action review.
 
 A spoken acknowledgment can arrive before desktop work starts. After 8 seconds in Auto or 12 seconds with a fixed model without a first tool or answer, GlidePilot can ask Live once to reassess the pending request. If another 16 seconds pass without progress, GlidePilot shows a warning and stops accepting late actions for that turn. Speak again to continue. Streaming response text and tool arguments defer the check. This reminder can use model tokens. It never issues desktop input or resends a tool result itself. After a tool result, a separate local timer shows progress after 8 seconds of silence and rejects late actions after 28 seconds. It never requests another response. Check what the previous step did before continuing.
 
@@ -394,9 +380,9 @@ For a dry run, choose **Session → Test demo recording…** while muted and con
 
 After a recording finishes, GlidePilot brings the controls back within a connected display. Click the running GlidePilot icon in the Dock or choose **Session → Show Controls** to recover them manually. A pending review appears on a spare display when possible. New speech can cancel a pending review.
 
-During Live Mac control, bring the window you want into focus and ask “Record this window.” Confirm the app and display in GlidePilot and choose **Start recording**. The 30-second prompt expires if unanswered. Recording includes everything shown inside that window, including changes of tab. Avoid private content. There is no audio track. Live sharing still sends your selected desktop context and microphone audio to OpenAI.
+During Live Mac control, bring the window you want into focus and ask “Record this window.” Check the intended window before asking. Recording can start immediately. Recording includes everything shown inside that window, including changes of tab. Avoid private content. There is no audio track. Live sharing still sends your selected desktop context and microphone audio to OpenAI.
 
-To capture an entire display, ask “Record the whole external display” or name the display by its ID. If several displays could match, specify which one. Check the display ID, type and size in the confirmation before choosing **Start recording**. All visible windows, notifications, changes of app and anything else shown on that display may appear in the video. A separate display stays out of the local clip. Live sharing still covers all shared displays.
+To capture an entire display, ask “Record the whole external display” or name the display by its ID. If several displays could match, specify which one. Verify the display before asking. All visible windows, notifications, changes of app and anything else shown on that display may appear in the video. A separate display stays out of the local clip. Live sharing still covers all shared displays.
 
 Choose **Stop recording** on the panel or in the Session menu, or ask GlidePilot to stop recording. Ending sharing also stops the clip. Layout changes stop both modes. Window recording also stops when the window closes, moves or resizes. The recorder never changes targets or switches between modes automatically. Look in `~/Movies/GlidePilot/` for the verified MP4. The clip stays local.
 
@@ -438,7 +424,7 @@ Luna chooses which information to include on a desktop observation or a result a
 
 Check the start button for **with control** or **view only** before sharing. The latter supports narrated lessons and drawings with desktop actions disabled.
 
-Before starting a session, choose **Session → Let the model edit and send chats directly** to let the model use clicks, shortcuts, direct typing and Return in Codex and ChatGPT. The choice is saved on this Mac. **When enabled, the model can overwrite an existing draft and send a message without asking for confirmation.** Nearby speech or a model mistake can cause unintended changes. Turn the option off to restore the chat restrictions and **Replace once** prompt. End & mute still stops sharing and control. The local typing test stays draft-only.
+Before starting a session, choose **Session → Let the model edit and send chats directly** to let the model use clicks, shortcuts, direct typing and Return in Codex and ChatGPT. The choice is saved on this Mac. **When enabled, the model can overwrite an existing draft and send a message without asking for confirmation.** Nearby speech or a model mistake can cause unintended changes. Turn the option off to keep the structured chat restrictions. Continuous Live then leaves conflicting drafts alone. End & mute still stops sharing and control. The local typing test stays draft-only.
 
 In direct mode the model may also use the structured chat tools below for text readback. When a structured send cannot identify a unique Send button, it can use Return once in the focused editor. A previous matching message is reported separately. The app records the selected method in the local journal. A direct click or key event confirms only input delivery. Check for the outgoing message.
 

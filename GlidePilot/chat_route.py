@@ -509,9 +509,12 @@ class Chat:
                 if direct or repair or revision:
                     s.log('chat.draft',state='model_edit',generation=s.generation)
                 else:
-                    if not s.approve or len(existing)>4096:return blocked('existing_draft')
+                    from live_permissions import direct_control, local_review
+                    if not s.approve or len(existing)>4096 or direct_control(s):
+                        # Direct chat edits and verified repairs were handled above.
+                        # Keep the saved restriction on unrelated draft replacement.
+                        return blocked('existing_draft')
                     self.review_turn=s.input_turn
-                    from live_permissions import local_review
                     if not local_review(s,'draft',w,args,valid,draft=(b.name,b.field,existing)):
                         return blocked('replacement_declined' if valid() else 'replacement_interrupted')
                 if not focused():return blocked(last_error)
