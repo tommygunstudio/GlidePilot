@@ -1,8 +1,14 @@
-# GlidePilot Build 121 for macOS
+# GlidePilot Build 122 for macOS
 
 > [Download build 118 for Apple Silicon](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/GlidePilot-118-Apple-Silicon.zip) (macOS 14 or later) · [Installation instructions](https://github.com/tommygunstudio/GlidePilot#download-the-mac-app) · [Run from source](#run-from-source-on-a-mac)
 
 [Quick Command](#quick-command-in-mac-build-118) · [End Live by voice](#undo-and-disconnect) · [View-only lessons and drawings](#show-me-where) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt)
+
+## Spoken approvals in build 122
+
+In continuous Mac Live, one spoken approval can carry through a matching confirmation dialog for a named deletion, shutdown or restart. GlidePilot checks the app, window, document and named target again at each step. For Azure resource groups it checks the subscription and group in the portal address. A VM approval never covers its resource group. A changed or unclear target, a repeated step, an uncertain result, a new spoken turn or more than 60 seconds ends that approval. Payments and sends keep their existing checks.
+
+When Claude hears “Yes” on a pending review or a blocked task, it keeps the original goal in context. On an Azure VM creation form, Claude can recheck a reported blocker once before requesting a spoken decision about usage charges. A request with a price limit still requires evidence that the limit is met.
 
 ## Remote typing and recovery in build 121
 

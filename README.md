@@ -6,6 +6,12 @@
 
 [Install or update](#download-the-mac-app) · [Release notes](https://github.com/tommygunstudio/GlidePilot/releases/tag/build-118) · [SHA-256 checksums](https://github.com/tommygunstudio/GlidePilot/releases/download/build-118/SHA256SUMS.txt) · [Mac guide](GlidePilot/README.md) · [Run from source](#run-from-source)
 
+## Spoken approvals in build 122
+
+In continuous Mac Live, one spoken approval can carry through a matching confirmation dialog for a named deletion, shutdown or restart. GlidePilot checks the app, window, document and named target again at each step. For Azure resource groups it checks the subscription and group in the portal address. A VM approval never covers its resource group. A changed or unclear target, a repeated step, an uncertain result, a new spoken turn or more than 60 seconds ends that approval. Payments and sends keep their existing checks.
+
+When Claude hears “Yes” on a pending review or a blocked task, it keeps the original goal in context. On an Azure VM creation form, Claude can recheck a reported blocker once before requesting a spoken decision about usage charges. A request with a price limit still requires evidence that the limit is met.
+
 ## Remote typing and recovery in build 121
 
 When a click reaches a remote window but macOS cannot identify a text field, GlidePilot can check the caret and enter the text without replaying the click. It withholds Return and checks the visible result. If typing may already have started, it protects against repeating it. Credentials still require direct entry.
@@ -36,8 +42,6 @@ Ask “Look up the Boston Marathon.” Then ask “What day is it on?” GlidePi
 Routine navigation and plain text edits generally proceed without a prompt. A clear instruction can send a verified draft when both the recipient and text match. Review the full list before moving Finder items to the Bin. GlidePilot can group up to 12 references per request. It can list the current Finder folder directly. For the Finder Move to Bin shortcut it checks the selected file paths and uses the same grouped review. If it cannot verify the selection, it withholds the shortcut. It checks each file again before moving it and stops if a move fails.
 
 ### Spoken confirmations in continuous Live
-
-In continuous Mac Live, one spoken approval can carry through a matching confirmation dialog for a named deletion, shutdown or restart. GlidePilot checks the app, window, document and named target again at each step. For Azure resource groups it checks the subscription and group in the portal address. A VM approval never covers its resource group. A changed or unclear target, a repeated step, an uncertain result, a new spoken turn or more than 60 seconds ends that approval. Payments and sends keep their existing checks.
 
 With **Spoken responses** on, GlidePilot asks the question aloud. Answer “Yes” to approve the one pending action or “No” to cancel. For example, when asked “Pay USD 25 to Example Store?”, you can just say “Yes”. A payment requires a verified payee, amount and currency. Emptying the Bin permanently deletes everything in it. Read or listen to the whole question before you answer.
 
